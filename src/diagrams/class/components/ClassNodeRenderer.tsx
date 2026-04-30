@@ -2,7 +2,7 @@ import type { ClassDiagramNode } from '../types';
 import { useDiagramStore } from '../../../useDiagramStore';
 import { useDragWithCollision } from '../../../shared/hooks/useDragWithCollision';
 import { calcWidth, calcHeight, getClassNodeBounds } from '../layout/classLayout';
-import { HEADER_H, ROW_H, PAD_H, PAD_V } from '../constants';
+import { HEADER_H, ROW_H, PAD_H, PAD_V, VIS_COLORS } from '../constants';
 
 interface ClassNodeProps {
   node: ClassDiagramNode;
@@ -122,7 +122,7 @@ export function ClassNodeRenderer({ node }: ClassNodeProps) {
       {/* ── ATTRIBUTES (no iface, no enum) ── */}
       {!isEnum && !isIface && node.attributes.map((attr, i) => (
         <text key={`attr-${i}`} x={PAD_H} y={attrSectionY + PAD_V + 11 + i * ROW_H} fontFamily="'Courier New', monospace" fontSize={11} fill="#111">
-          <tspan fill="#555" fontWeight="bold">{attr.vis} </tspan>
+          <tspan fill={VIS_COLORS[attr.vis]} fontWeight="bold">{attr.vis} </tspan>
           <tspan fill="#111">{attr.name}</tspan>
           <tspan fill="#555"> : </tspan>
           <tspan fill="#333">{attr.type}</tspan>
@@ -139,7 +139,7 @@ export function ClassNodeRenderer({ node }: ClassNodeProps) {
         const params = method.params.join(', ');
         return (
           <text key={`meth-${i}`} x={PAD_H} y={methSectionY + PAD_V + 11 + i * ROW_H} fontFamily="'Courier New', monospace" fontSize={11} fill="#111">
-            <tspan fill="#555" fontWeight="bold">{method.vis} </tspan>
+            <tspan fill={VIS_COLORS[method.vis]} fontWeight="bold">{method.vis} </tspan>
             <tspan fill="#111">{method.name}</tspan>
             <tspan fill="#555">({params}) : </tspan>
             <tspan fill="#333">{method.return}</tspan>

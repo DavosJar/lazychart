@@ -1,8 +1,8 @@
 import type { ChangeEvent } from 'react';
-import type { DiagramNode, UMLAttribute, UMLMethod, UMLEnumLiteral, Visibility, ClassRelationType } from './diagrams/class/types';
+import type { DiagramNode, UMLAttribute, UMLMethod, UMLEnumLiteral, ClassRelationType } from './diagrams/class/types';
+import { VisibilityButton } from './shared/components';
 import { useDiagramStore } from './useDiagramStore';
 
-const VIS_OPTIONS: Visibility[] = ['+', '-', '#', '~'];
 const TYPE_OPTIONS = ['String', 'Int', 'Float', 'Boolean', 'Date', 'List', 'Object', 'void', 'Any', 'Long', 'Double'];
 
 const inputCls   = 'bg-white border border-gray-300 rounded px-1.5 py-0.5 text-xs font-mono text-gray-800 focus:outline-none focus:border-gray-500 w-full';
@@ -312,16 +312,11 @@ export function Sidebar() {
             <div className={titleCls}>attributes</div>
             <div className="flex flex-col gap-1">
               {node.attributes.map((attr, idx) => (
-                <div key={idx} className="grid grid-cols-[22px_1fr_60px_18px] gap-1 items-center">
-                  <select
+                <div key={idx} className="grid grid-cols-[24px_1fr_60px_18px] gap-1 items-center">
+                  <VisibilityButton
                     value={attr.vis}
-                    onChange={(e: ChangeEvent<HTMLSelectElement>) =>
-                      onAttrChange(idx, 'vis', e.target.value as Visibility)
-                    }
-                    className={selectCls}
-                  >
-                    {VIS_OPTIONS.map((v) => <option key={v} value={v}>{v}</option>)}
-                  </select>
+                    onChange={(v) => onAttrChange(idx, 'vis', v)}
+                  />
                   <input
                     type="text"
                     value={attr.name}
@@ -354,20 +349,11 @@ export function Sidebar() {
             <div className="flex flex-col gap-3">
               {node.methods.map((method, mIdx) => (
                 <div key={mIdx} className="border border-gray-200 rounded p-1.5 bg-white shadow-sm">
-                  <div className="grid grid-cols-[22px_1fr_60px_18px] gap-1 items-center mb-1.5">
-                    <select
+                  <div className="grid grid-cols-[24px_1fr_60px_18px] gap-1 items-center mb-1.5">
+                    <VisibilityButton
                       value={method.vis}
-                      onChange={(e: ChangeEvent<HTMLSelectElement>) =>
-                        onMethodChange(mIdx, 'vis', e.target.value as Visibility)
-                      }
-                      className={selectCls}
-                    >
-                      {VIS_OPTIONS.map((v) => (
-                        <option key={v} value={v}>
-                          {v}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(v) => onMethodChange(mIdx, 'vis', v)}
+                    />
                     <input
                       type="text"
                       value={method.name}

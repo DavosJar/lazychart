@@ -278,4 +278,32 @@ export const useDiagramStore = create<DiagramState>((set, get) => ({
     const state = get();
     return state.nodeParent.get(childId) ?? null;
   },
+
+  // Bulk set hierarchy from parser - preserves positions from DSL
+  setHierarchy: (hierarchy: Map<string, string[]>) =>
+    set((state) => {
+      // Build new nodeParent map
+      const newNodeParent = new Map<string, string>();
+      for (const [parentId, childIds] of hierarchy.entries()) {
+        for (const childId of childIds) {
+          newNodeParent.set(childId, parentId);
+        }
+      }
+
+      // Update package nodes' children arrays
+      const updatedNodes = state.nodes.map((n) => {
+        if (n.type === 'package') {
+          const pkg = n as PackageNode;
+          // Get children from hierarchy for this package
+          const childrenFromHierarchy = hierarchy.get(pkg.id) || [];
+          return { ...pkg, children: childrenFromHierarchy } as PackageNode;
+        }
+        return n;
+      });
+
+      return {
+        nodes: updatedNodes,
+        nodeParent: newNodeParent,
+      };
+    }),
 }));

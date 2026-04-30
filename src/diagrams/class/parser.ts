@@ -127,6 +127,7 @@ export function validateDSL(src: string): DSLValidationError[] {
 /**
  * Serializes a PackageNode to DSL format (with children nested inside)
  * Includes @ (x,y) position if not at origin
+ * Ensures child positions are non-negative (relative to package)
  */
 export function packageToDSL(node: PackageNode, allNodes: DiagramNode[]): string {
   const posSuffix = (node.pos.x !== 0 || node.pos.y !== 0)
@@ -139,22 +140,23 @@ export function packageToDSL(node: PackageNode, allNodes: DiagramNode[]): string
   }
 
   const childDSL = children.map((child) => {
-    // Convert child position to relative (subtract package position)
-    const relativeChild = {
-      ...child,
-      pos: {
-        x: child.pos.x - node.pos.x,
-        y: child.pos.y - node.pos.y,
-      },
-    };
+    // Child positions are stored as relative to the package in the store.
+    // Ensure non-negative positions for valid DSL export.
+    // If a child has negative position, clamp to PACKAGE_PADDING.
+    if (child.pos.x < 0 || child.pos.y < 0) {
+      console.warn(`Child node "${child.name}" has negative position (${child.pos.x}, ${child.pos.y}). Clamping to non-negative.`);
+    }
+    const clampedX = Math.max(0, child.pos.x);
+    const clampedY = Math.max(0, child.pos.y);
+    const childWithClampedPos = { ...child, pos: { x: clampedX, y: clampedY } };
 
-    if (child.type === 'package') {
-      return packageToDSL(relativeChild as PackageNode, allNodes)
+    if (childWithClampedPos.type === 'package') {
+      return packageToDSL(childWithClampedPos as PackageNode, allNodes)
         .split('\n')
         .map((l) => '  ' + l)
         .join('\n');
     }
-    return classNodeToDSL(relativeChild as ClassDiagramNode)
+    return classNodeToDSL(childWithClampedPos as ClassDiagramNode)
       .split('\n')
       .map((l) => '  ' + l)
       .join('\n');
@@ -331,7 +333,7 @@ function parseBlocks(src: string): ParsedBlock[] {
   const blocks: ParsedBlock[] = [];
   // Updated regex to capture optional @ (x,y) syntax
   // Groups: 1=type, 2=stereotype, 3=name, 4=x coord, 5=y coord
-  const headerRe = /\b(class|interface|abstract|enum|package|note)(?:\[([^\]]+)\])?\s+(\S+)\s*(?:@\s*\((\d+),\s*(\d+)\))?\s*(?::\s*attaches\s+to\s+(\S+))?\s*\{/g;
+  const headerRe = /\b(class|interface|abstract|enum|package|note)(?:\[([^\]]+)\])?\s+(\S+)\s*(?:@\s*\((-?\d+),\s*(-?\d+)\))?\s*(?::\s*attaches\s+to\s+(\S+))?\s*\{/g;
 
   let match: RegExpExecArray | null;
   let lastEnd = 0;

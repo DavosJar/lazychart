@@ -2,8 +2,18 @@ import { useState } from 'react';
 import { useDiagramStore } from './useDiagramStore';
 import { parseClassDiagram, generateDSL, validateDSL } from './diagrams/class/parser';
 import { applyAutoLayout } from './diagrams/class/utils/autoLayout';
-import type { DiagramNode, PackageNode } from './diagrams/class/types';
 import { PACKAGE_HEADER_H, PACKAGE_PADDING } from './diagrams/class/constants';
+
+// Helper to convert hierarchy (parentId -> childId[]) to child -> parent mapping
+function hierarchyToNodeParent(hierarchy: Map<string, string[]>): Map<string, string> {
+  const nodeParent = new Map<string, string>();
+  for (const [parentId, childIds] of hierarchy.entries()) {
+    for (const childId of childIds) {
+      nodeParent.set(childId, parentId);
+    }
+  }
+  return nodeParent;
+}
 
 // DSL simplificado — bidireccional canvas ↔ código
 // Formato:
@@ -75,73 +85,63 @@ export function DslPanel() {
       // If no explicit positions in DSL, apply auto-layout
       let nodesToAdd = parsedNodes;
       if (!hasExplicitPositions) {
-        // Build a temporary nodeParent map from hierarchy for auto-layout
-        const tempNodeParent = new Map<string, string>();
-        for (const [parentId, children] of hierarchy.entries()) {
-          for (const childId of children) {
-            tempNodeParent.set(childId, parentId);
-          }
-        }
+        const tempNodeParent = hierarchyToNodeParent(hierarchy);
         nodesToAdd = applyAutoLayout(parsedNodes, tempNodeParent);
       }
+
+      // Track which parsed IDs map to actual store IDs
+      // This is needed because the parser generates new IDs (makeId())
+      // but we need to maintain the hierarchy relationships
+      const parsedIdToStoreId = new Map<string, string>();
 
       for (const n of nodesToAdd) {
         const old = existingNodes.find(en => en.name === n.name);
         const isChild = childIds.has(n.id);
 
+        // Store the original parsed ID before any modifications
+        const parsedId = n.id;
+        let storeId = n.id;
+
         if (old) {
-          n.id = old.id;
+          storeId = old.id;
+          n.id = storeId;
           // Keep old position only for root nodes that don't have explicit DSL positions
           if (!isChild && !hasExplicitPositions) {
             n.pos = old.pos;
           }
         }
 
-        // For child nodes without explicit positions, ensure they have relative positions
-        if (isChild && n.pos.x === 0 && n.pos.y === 0) {
-          // Will be positioned relative to parent - set sensible default
-          n.pos = { x: PACKAGE_PADDING, y: PACKAGE_HEADER_H + PACKAGE_PADDING };
+        // For child nodes, ensure they have non-negative relative positions
+        if (isChild) {
+          if (n.pos.x < 0 || n.pos.y < 0) {
+            // Clamp to non-negative (relative to parent package)
+            n.pos = {
+              x: Math.max(0, n.pos.x),
+              y: Math.max(0, n.pos.y),
+            };
+          } else if (n.pos.x === 0 && n.pos.y === 0) {
+            // Set sensible default if position is (0,0)
+            n.pos = { x: PACKAGE_PADDING, y: PACKAGE_HEADER_H + PACKAGE_PADDING };
+          }
         }
 
-        nameToId.set(n.name, n.id);
+        // Map the parsed node's id (from parser) to the actual store id
+        parsedIdToStoreId.set(parsedId, storeId);
+        nameToId.set(n.name, storeId);
         addNode(n);
       }
 
-      // Update hierarchy references (since node IDs may have changed)
-      // and set up parent-child relationships via store
-      for (const [parentId, childrenIds] of hierarchy) {
-        const parentNode = parsedNodes.find((n) => n.id === parentId);
-        if (!parentNode) continue;
-
-        // Find the actual store id for this parent
-        const actualParentId = nameToId.get(parentNode.name) || parentId;
-
-        for (const childId of childrenIds) {
-          const childNode = parsedNodes.find((n) => n.id === childId);
-          if (!childNode) continue;
-          const actualChildId = nameToId.get(childNode.name) || childId;
-
-          // The child already has a relative position and is already in the package's
-          // children array from the parser. We just need to register in nodeParent.
-          // Since addChild would re-convert coords, we directly set up the relationship
-          // using the store's internal mechanism.
-          const store = useDiagramStore.getState();
-          const newParent = new Map(store.nodeParent);
-          newParent.set(actualChildId, actualParentId);
-          useDiagramStore.setState({ nodeParent: newParent });
-
-          // Also ensure the package node's children array has the actual ID
-          const pkgNode = useDiagramStore.getState().nodes.find((n) => n.id === actualParentId);
-          if (pkgNode && pkgNode.type === 'package') {
-            const pkg = pkgNode as PackageNode;
-            if (!pkg.children.includes(actualChildId)) {
-              useDiagramStore.getState().updateNode(actualParentId, {
-                children: [...pkg.children.filter((c) => c !== childId), actualChildId],
-              } as Partial<DiagramNode>);
-            }
-          }
-        }
+      // Now apply the hierarchy using the store's setHierarchy action
+      // First, we need to convert the hierarchy to use store IDs (not parsed IDs)
+      const hierarchyWithStoreIds = new Map<string, string[]>();
+      for (const [parentId, childIds] of hierarchy.entries()) {
+        const storeParentId = parsedIdToStoreId.get(parentId) || parentId;
+        const storeChildIds = childIds.map(cid => parsedIdToStoreId.get(cid) || cid);
+        hierarchyWithStoreIds.set(storeParentId, storeChildIds);
       }
+
+      // Apply hierarchy to store (this updates nodeParent map and package children arrays)
+      useDiagramStore.getState().setHierarchy(hierarchyWithStoreIds);
 
       for (const r of parsedRels) {
         const fId = nameToId.get(r.from);

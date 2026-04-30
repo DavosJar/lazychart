@@ -78,6 +78,7 @@ export function calcNoteSize(node: NoteNode): { w: number; h: number } {
 /**
  * Calculates the auto-size of a package node based on its children.
  * Children positions are RELATIVE TO THE PACKAGE ORIGIN (top-left corner).
+ * Accounts for BOTH positive and negative child positions.
  * Returns total outer dimensions including tab and body.
  */
 export function calcPackageSize(
@@ -90,8 +91,12 @@ export function calcPackageSize(
     return { w: PACKAGE_MIN_W, h: PACKAGE_MIN_H };
   }
 
-  let maxRight = 0;
-  let maxBottom = 0;
+  // Track the bounding box of all children (relative to package origin)
+  // Children can have negative positions (e.g., @ (-29,9) means 29px left of package)
+  let minLeft = Infinity;
+  let minTop = Infinity;
+  let maxRight = -Infinity;
+  let maxBottom = -Infinity;
 
   for (const child of children) {
     let childW: number;
@@ -113,13 +118,23 @@ export function calcPackageSize(
     }
 
     // child.pos is relative to the package div origin
+    // Update bounding box (accounting for negative positions)
+    minLeft = Math.min(minLeft, child.pos.x);
+    minTop = Math.min(minTop, child.pos.y);
     maxRight = Math.max(maxRight, child.pos.x + childW);
     maxBottom = Math.max(maxBottom, child.pos.y + childH);
   }
 
-  // Add padding to the right and bottom
-  const w = Math.max(PACKAGE_MIN_W, Math.ceil(maxRight + PACKAGE_PADDING));
-  const h = Math.max(PACKAGE_MIN_H, Math.ceil(maxBottom + PACKAGE_PADDING));
+  // Calculate width and height needed to contain all children
+  // Since the package div starts at (0,0), we need:
+  // - If children extend to the left (minLeft < 0), the package needs to cover that
+  // - Width must cover from leftmost child to rightmost child, plus padding
+  // - Same for height with top/bottom
+  const boundingWidth = Math.max(maxRight, 0) - Math.min(minLeft, 0);
+  const boundingHeight = Math.max(maxBottom, 0) - Math.min(minTop, 0);
+
+  const w = Math.max(PACKAGE_MIN_W, Math.ceil(boundingWidth + PACKAGE_PADDING));
+  const h = Math.max(PACKAGE_MIN_H, Math.ceil(boundingHeight + PACKAGE_PADDING));
 
   return { w, h };
 }

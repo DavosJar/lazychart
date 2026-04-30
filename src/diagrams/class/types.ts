@@ -119,4 +119,5 @@ export interface DiagramState {
   removeChild: (parentId: string, childId: string) => void;
   getChildren: (parentId: string) => string[];
   getParent: (childId: string) => string | null;
+  setHierarchy: (hierarchy: Map<string, string[]>) => void;
 }

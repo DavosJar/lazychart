@@ -128,6 +128,7 @@ export function autoLayout(
  * Position children inside a package relative to the package top-left.
  * Recursively positions nested packages.
  * Uses overlap detection to prevent children from overlapping.
+ * IMPORTANT: Stores RELATIVE positions for children (relative to parent package).
  */
 function positionChildren(
   pkg: PackageNode,
@@ -148,7 +149,7 @@ function positionChildren(
 
   if (children.length === 0) return;
 
-  // Get package position (absolute)
+  // Get package position (absolute) - needed for overlap detection
   const pkgPos = positions.get(pkg.id);
   if (!pkgPos) {
     console.warn(`Package ${pkg.id} position not found`);
@@ -169,7 +170,7 @@ function positionChildren(
     const size = calcPackageSize(childPkg, allNodes);
     packageSizes.set(childPkg.id, size);
 
-    // Calculate absolute position for this child
+    // Calculate absolute position for overlap detection
     const absoluteProposedPos = { x: pkgPos.x + relX, y: pkgPos.y + relY };
 
     // Adjust position to avoid overlaps with already-placed nodes (using absolute positions)
@@ -181,8 +182,12 @@ function positionChildren(
       MIN_GAP
     );
 
-    // Store absolute position
-    positions.set(childPkg.id, adjustedAbsolutePos);
+    // Store RELATIVE position (relative to parent package)
+    const relativePos = {
+      x: adjustedAbsolutePos.x - pkgPos.x,
+      y: adjustedAbsolutePos.y - pkgPos.y,
+    };
+    positions.set(childPkg.id, relativePos);
 
     // Recursively position this package's children
     positionChildren(childPkg, allNodes, nodeParent, positions, packageSizes);
@@ -196,7 +201,7 @@ function positionChildren(
     const w = calcWidth(childClass);
     const h = calcHeight(childClass, w);
 
-    // Calculate absolute position for this child
+    // Calculate absolute position for overlap detection
     const absoluteProposedPos = { x: pkgPos.x + relX, y: pkgPos.y + relY };
 
     // Adjust position to avoid overlaps with already-placed nodes (using absolute positions)
@@ -208,7 +213,12 @@ function positionChildren(
       MIN_GAP
     );
 
-    positions.set(childClass.id, adjustedAbsolutePos);
+    // Store RELATIVE position (relative to parent package)
+    const relativePos = {
+      x: adjustedAbsolutePos.x - pkgPos.x,
+      y: adjustedAbsolutePos.y - pkgPos.y,
+    };
+    positions.set(childClass.id, relativePos);
 
     // Update relY based on adjusted position (convert back to relative for next child)
     relY = (adjustedAbsolutePos.y - pkgPos.y) + h + MIN_GAP;
@@ -218,7 +228,7 @@ function positionChildren(
   for (const childNote of childNotes) {
     const { h } = calcNoteSize(childNote);
 
-    // Calculate absolute position for this child
+    // Calculate absolute position for overlap detection
     const absoluteProposedPos = { x: pkgPos.x + relX, y: pkgPos.y + relY };
 
     // Adjust position to avoid overlaps with already-placed nodes (using absolute positions)
@@ -230,7 +240,12 @@ function positionChildren(
       MIN_GAP
     );
 
-    positions.set(childNote.id, adjustedAbsolutePos);
+    // Store RELATIVE position (relative to parent package)
+    const relativePos = {
+      x: adjustedAbsolutePos.x - pkgPos.x,
+      y: adjustedAbsolutePos.y - pkgPos.y,
+    };
+    positions.set(childNote.id, relativePos);
 
     // Update relY based on adjusted position (convert back to relative for next child)
     relY = (adjustedAbsolutePos.y - pkgPos.y) + h + MIN_GAP;

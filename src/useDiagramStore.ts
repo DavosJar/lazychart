@@ -1,6 +1,7 @@
 import { create } from 'zustand';
-import type { DiagramNode, RelationEdge, DiagramState } from './diagrams/class/types';
+import type { DiagramNode, PackageNode, RelationEdge, DiagramState } from './diagrams/class/types';
 import type { NodePos } from './shared/types/base';
+import { roundPos } from './shared/utils/geometry';
 
 const initialNodes: DiagramNode[] = [
   {
@@ -29,19 +30,19 @@ export const useDiagramStore = create<DiagramState>((set, get) => ({
   nodeParent: new Map<string, string>(),
 
   addNode: (node: DiagramNode) =>
-    set((state) => ({ nodes: [...state.nodes, node] })),
+    set((state) => ({ nodes: [...state.nodes, { ...node, pos: roundPos(node.pos) }] })),
 
   updateNode: (id: string, changes: Partial<DiagramNode>) =>
     set((state) => ({
       nodes: state.nodes.map((n) =>
-        n.id === id ? { ...n, ...changes } : n
+        n.id === id ? { ...n, ...changes } as DiagramNode : n
       ),
     })),
 
   moveNode: (id: string, pos: NodePos) =>
     set((state) => ({
       nodes: state.nodes.map((n) =>
-        n.id === id ? { ...n, pos } : n
+        n.id === id ? { ...n, pos: roundPos(pos) } : n
       ),
     })),
 
@@ -50,35 +51,14 @@ export const useDiagramStore = create<DiagramState>((set, get) => ({
       const node = state.nodes.find((n) => n.id === id);
       if (!node) return {};
 
-      const oldPos = node.pos;
-      const offset = {
-        x: pos.x - oldPos.x,
-        y: pos.y - oldPos.y,
+      // For packages: children are rendered relative to the package div,
+      // so we only need to move the package itself. Children move automatically
+      // because they are positioned inside the package container.
+      return {
+        nodes: state.nodes.map((n) =>
+          n.id === id ? { ...n, pos: roundPos(pos) } : n
+        ),
       };
-
-      // Si el nodo es un package, mueve también sus hijos
-      const children = get().getChildren(id);
-      
-      const updatedNodes = state.nodes.map((n) => {
-        if (n.id === id) {
-          return { ...n, pos };
-        }
-
-        // Si el nodo es hijo del que se mueve, muévelo también
-        if (children.includes(n.id)) {
-          return {
-            ...n,
-            pos: {
-              x: n.pos.x + offset.x,
-              y: n.pos.y + offset.y,
-            },
-          };
-        }
-
-        return n;
-      });
-
-      return { nodes: updatedNodes };
     }),
 
   selectNode: (id: string | null) =>
@@ -86,22 +66,45 @@ export const useDiagramStore = create<DiagramState>((set, get) => ({
 
   deleteNode: (id: string) =>
     set((state) => {
+      const deletedNode = state.nodes.find((n) => n.id === id);
       const newNodeParent = new Map(state.nodeParent);
-      const childrenOfDeletedNode = get().getChildren(id);
 
-      // Remove the deleted node from parent's children
+      // If deleting a package, convert children positions to absolute
+      // and remove their parent references
+      let updatedNodes = state.nodes;
+      if (deletedNode && deletedNode.type === 'package') {
+        const pkg = deletedNode as PackageNode;
+        updatedNodes = state.nodes.map((n) => {
+          if (pkg.children.includes(n.id)) {
+            // Convert relative → absolute pos and round
+            newNodeParent.delete(n.id);
+            return {
+              ...n,
+              pos: roundPos({
+                x: n.pos.x + pkg.pos.x,
+                y: n.pos.y + pkg.pos.y,
+              }),
+            };
+          }
+          return n;
+        });
+      }
+
+      // Remove the deleted node from its parent's children array
       const parentId = state.nodeParent.get(id);
       if (parentId) {
         newNodeParent.delete(id);
+        updatedNodes = updatedNodes.map((n) => {
+          if (n.id === parentId && n.type === 'package') {
+            const pkg = n as PackageNode;
+            return { ...pkg, children: pkg.children.filter((c) => c !== id) };
+          }
+          return n;
+        });
       }
 
-      // Remove children's parent references
-      childrenOfDeletedNode.forEach((childId) => {
-        newNodeParent.delete(childId);
-      });
-
       return {
-        nodes: state.nodes.filter((n) => n.id !== id),
+        nodes: updatedNodes.filter((n) => n.id !== id),
         relations: state.relations.filter((r) => r.from !== id && r.to !== id),
         selectedNodeId: state.selectedNodeId === id ? null : state.selectedNodeId,
         nodeParent: newNodeParent,
@@ -139,6 +142,15 @@ export const useDiagramStore = create<DiagramState>((set, get) => ({
       if (!state.drawingFromId || state.drawingFromId === toId) {
         return { isDrawingRelation: false, drawingFromId: null };
       }
+      
+      // Prevent relations with notes
+      const fromNode = state.nodes.find(n => n.id === state.drawingFromId);
+      const toNode = state.nodes.find(n => n.id === toId);
+      
+      if (fromNode?.type === 'note' || toNode?.type === 'note') {
+        return { isDrawingRelation: false, drawingFromId: null };
+      }
+      
       const newRelation: RelationEdge = {
         id: `r_${Math.random().toString(36).substr(2, 9)}`,
         type: 'association',
@@ -161,36 +173,105 @@ export const useDiagramStore = create<DiagramState>((set, get) => ({
   addChild: (parentId: string, childId: string) =>
     set((state) => {
       // Validations
-      if (parentId === childId) return {}; // No puede ser padre de sí mismo
-      
+      if (parentId === childId) return {};
+
       const parent = state.nodes.find((n) => n.id === parentId);
-      const parentType = (parent as Partial<DiagramNode>)?.type;
-      if (!parent || parentType !== 'package') return {}; // Solo packages
+      if (!parent || parent.type !== 'package') return {};
+
+      const child = state.nodes.find((n) => n.id === childId);
+      if (!child) return {};
+
+      const pkg = parent as PackageNode;
+
+      // Already a child? Skip
+      if (pkg.children.includes(childId)) return {};
+
+      // Calculate a nice position for the child inside the package
+      // Position below the package header with padding, and below any existing children
+      const PACKAGE_HEADER_TOTAL = 58; // PACKAGE_TAB_H (18) + PACKAGE_HEADER_H (40)
+      const CHILD_PADDING = 20;
+      const ESTIMATED_CHILD_HEIGHT = 100; // Approximate height for spacing
+
+      // Find the bottom-most child to position below it
+      let maxBottom = PACKAGE_HEADER_TOTAL + CHILD_PADDING;
+      for (const existingChildId of pkg.children) {
+        const existingChild = state.nodes.find(n => n.id === existingChildId);
+        if (existingChild) {
+          // Estimate child bottom position (y + estimated height)
+          const childBottom = existingChild.pos.y + ESTIMATED_CHILD_HEIGHT;
+          maxBottom = Math.max(maxBottom, childBottom + CHILD_PADDING);
+        }
+      }
+
+      // Position the new child with left padding
+      const relativePos: NodePos = roundPos({
+        x: CHILD_PADDING,
+        y: maxBottom,
+      });
 
       const newNodeParent = new Map(state.nodeParent);
       newNodeParent.set(childId, parentId);
 
-      return { nodeParent: newNodeParent };
+      return {
+        nodes: state.nodes.map((n) => {
+          // Add child to package's children array
+          if (n.id === parentId && n.type === 'package') {
+            return { ...n, children: [...(n as PackageNode).children, childId] } as PackageNode;
+          }
+          // Convert child position to relative
+          if (n.id === childId) {
+            return { ...n, pos: relativePos } as DiagramNode;
+          }
+          return n;
+        }),
+        nodeParent: newNodeParent,
+      };
     }),
 
   removeChild: (parentId: string, childId: string) =>
     set((state) => {
+      const parent = state.nodes.find((n) => n.id === parentId);
+      if (!parent || parent.type !== 'package') return {};
+
+      const child = state.nodes.find((n) => n.id === childId);
+      if (!child) return {};
+
+      const pkg = parent as PackageNode;
+
+      // Convert child position from relative (package) to absolute (canvas)
+      const absolutePos: NodePos = roundPos({
+        x: child.pos.x + pkg.pos.x,
+        y: child.pos.y + pkg.pos.y,
+      });
+
       const newNodeParent = new Map(state.nodeParent);
       if (newNodeParent.get(childId) === parentId) {
         newNodeParent.delete(childId);
       }
-      return { nodeParent: newNodeParent };
+
+      return {
+        nodes: state.nodes.map((n) => {
+          // Remove child from package's children array
+          if (n.id === parentId && n.type === 'package') {
+            return { ...n, children: pkg.children.filter((c) => c !== childId) } as PackageNode;
+          }
+          // Convert child position to absolute
+          if (n.id === childId) {
+            return { ...n, pos: absolutePos } as DiagramNode;
+          }
+          return n;
+        }),
+        nodeParent: newNodeParent,
+      };
     }),
 
   getChildren: (parentId: string): string[] => {
     const state = get();
-    const children: string[] = [];
-    state.nodeParent.forEach((parent, childId) => {
-      if (parent === parentId) {
-        children.push(childId);
-      }
-    });
-    return children;
+    const parent = state.nodes.find((n) => n.id === parentId);
+    if (parent && parent.type === 'package') {
+      return (parent as PackageNode).children;
+    }
+    return [];
   },
 
   getParent: (childId: string): string | null => {

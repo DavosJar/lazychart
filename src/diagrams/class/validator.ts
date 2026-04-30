@@ -1,11 +1,11 @@
-import type { ClassDiagramNode, ClassRelationEdge, ClassType } from './types';
+import type { ClassDiagramNode, DiagramNode, ClassRelationEdge, ClassType } from './types';
 
 /**
  * Validates a class diagram for structural consistency
  * Throws an error if validation fails
  */
 export function validateClassDiagram(
-  nodes: ClassDiagramNode[],
+  nodes: DiagramNode[],
   relations: ClassRelationEdge[]
 ): void {
   // Validate nodes
@@ -14,41 +14,47 @@ export function validateClassDiagram(
     if (!node.name) throw new Error('Node must have a name');
     
     // Validate type
-    const validTypes: ClassType[] = ['class', 'interface', 'abstract', 'enum', 'package'];
-    if (!validTypes.includes(node.type)) {
+    const validTypes: (ClassType | 'package')[] = ['class', 'interface', 'abstract', 'enum', 'package'];
+    if (!validTypes.includes(node.type as any)) {
       throw new Error(`Invalid node type: ${node.type}`);
     }
 
     // Package-specific validation
     if (node.type === 'package') {
-      if (node.attributes.length > 0) {
+      // Package should not have attributes, methods, or literals
+      if ((node as any).attributes?.length > 0) {
         throw new Error(`Package ${node.name} cannot have attributes`);
       }
-      if (node.methods.length > 0) {
+      if ((node as any).methods?.length > 0) {
         throw new Error(`Package ${node.name} cannot have methods`);
       }
-      if (node.literals.length > 0) {
+      if ((node as any).literals?.length > 0) {
         throw new Error(`Package ${node.name} cannot have literals`);
       }
     }
-    // Enum-specific validation
-    else if (node.type === 'enum') {
-      if (!Array.isArray(node.literals)) {
-        throw new Error(`Enum ${node.name} must have literals array`);
+    // Class-specific validations
+    else {
+      const classNode = node as ClassDiagramNode;
+      
+      // Enum-specific validation
+      if (classNode.type === 'enum') {
+        if (!Array.isArray(classNode.literals)) {
+          throw new Error(`Enum ${classNode.name} must have literals array`);
+        }
+      } else {
+        // Other types must have attributes and methods
+        if (!Array.isArray(classNode.attributes)) {
+          throw new Error(`Node ${classNode.name} must have attributes array`);
+        }
+        if (!Array.isArray(classNode.methods)) {
+          throw new Error(`Node ${classNode.name} must have methods array`);
+        }
       }
-    } else {
-      // Other types must have attributes and methods
-      if (!Array.isArray(node.attributes)) {
-        throw new Error(`Node ${node.name} must have attributes array`);
-      }
-      if (!Array.isArray(node.methods)) {
-        throw new Error(`Node ${node.name} must have methods array`);
-      }
-    }
 
-    // Validate interface-specific rules
-    if (node.type === 'interface' && node.attributes.length > 0) {
-      throw new Error(`Interface ${node.name} cannot have attributes, only methods`);
+      // Validate interface-specific rules
+      if (classNode.type === 'interface' && classNode.attributes.length > 0) {
+        throw new Error(`Interface ${classNode.name} cannot have attributes, only methods`);
+      }
     }
   }
 
@@ -92,7 +98,7 @@ export function validateClassDiagram(
       }
       
       // Can only inherit from class, interface, abstract (not enum or package)
-      if (fromNode && toNode && fromNode.type === 'enum') {
+      if (fromNode && toNode && (fromNode as ClassDiagramNode).type === 'enum') {
         throw new Error(`Enum ${fromNode.name} cannot have inheritance`);
       }
     }

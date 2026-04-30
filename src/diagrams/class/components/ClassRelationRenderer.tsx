@@ -1,5 +1,5 @@
 import React from 'react';
-import type { ClassRelationEdge, ClassDiagramNode } from '../types';
+import type { ClassRelationEdge, ClassDiagramNode, DiagramNode } from '../types';
 import { useDiagramStore } from '../../../useDiagramStore';
 import { getRectIntersection } from '../../../shared/utils/geometry';
 import { getClassMarkerPath } from '../utils/markers';
@@ -10,24 +10,53 @@ interface ClassRelationRendererProps {
   relation: ClassRelationEdge;
 }
 
-function getNodeRect(node: ClassDiagramNode): Rect {
-  const W = calcWidth(node);
-  const H = calcHeight(node, W);
-  return { x: node.pos.x, y: node.pos.y, w: W, h: H };
+/**
+ * Calculates the absolute position of a node on the canvas.
+ * If the node is inside a package, adds the package's position to the node's relative position.
+ */
+function getAbsolutePos(node: DiagramNode, allNodes: DiagramNode[], nodeParent: Map<string, string>): { x: number; y: number } {
+  const parentId = nodeParent.get(node.id);
+  if (parentId) {
+    const parent = allNodes.find((n) => n.id === parentId);
+    if (parent) {
+      // Recursively get absolute position (supports nested packages)
+      const parentAbsPos = getAbsolutePos(parent, allNodes, nodeParent);
+      return {
+        x: parentAbsPos.x + node.pos.x,
+        y: parentAbsPos.y + node.pos.y,
+      };
+    }
+  }
+  return { x: node.pos.x, y: node.pos.y };
+}
+
+function getNodeRect(node: DiagramNode, allNodes: DiagramNode[], nodeParent: Map<string, string>): Rect {
+  const absPos = getAbsolutePos(node, allNodes, nodeParent);
+
+  if (node.type === 'package') {
+    // For package, use minimum dimensions (packages in relations are rare)
+    return { x: absPos.x, y: absPos.y, w: 200, h: 120 };
+  }
+  
+  const classNode = node as ClassDiagramNode;
+  const W = calcWidth(classNode);
+  const H = calcHeight(classNode, W);
+  return { x: absPos.x, y: absPos.y, w: W, h: H };
 }
 
 export const ClassRelationRenderer: React.FC<ClassRelationRendererProps> = ({ relation }) => {
   const nodes = useDiagramStore((s) => s.nodes);
   const selectedRelationId = useDiagramStore((s) => s.selectedRelationId);
   const selectRelation = useDiagramStore((s) => s.selectRelation);
+  const nodeParent = useDiagramStore((s) => s.nodeParent);
 
   const fromNode = nodes.find((n) => n.id === relation.from);
   const toNode = nodes.find((n) => n.id === relation.to);
 
   if (!fromNode || !toNode) return null;
 
-  const rectFrom = getNodeRect(fromNode);
-  const rectTo = getNodeRect(toNode);
+  const rectFrom = getNodeRect(fromNode, nodes, nodeParent);
+  const rectTo = getNodeRect(toNode, nodes, nodeParent);
 
   const centerFrom = { x: rectFrom.x + rectFrom.w / 2, y: rectFrom.y + rectFrom.h / 2 };
   const centerTo = { x: rectTo.x + rectTo.w / 2, y: rectTo.y + rectTo.h / 2 };

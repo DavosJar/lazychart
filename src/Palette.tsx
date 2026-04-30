@@ -1,4 +1,4 @@
-import type { DiagramNode } from './diagrams/class/types';
+import type { DiagramNode, NoteNode, PackageNode } from './diagrams/class/types';
 import { useDiagramStore } from './useDiagramStore';
 
 // ── Palette item definitions ─────────────────────────────────
@@ -18,10 +18,41 @@ function NodeMini() {
   );
 }
 
+function PackageMini() {
+  return (
+    <svg width={72} height={52} viewBox="0 0 72 52">
+      {/* Package tab */}
+      <rect x={1} y={1} width={28} height={12} rx={2} fill="#f0f9ff" stroke="#333" strokeWidth={1} />
+      {/* Package body */}
+      <rect x={1} y={12} width={70} height={39} rx={2} fill="#fff" stroke="#333" strokeWidth={1} />
+      <rect x={1} y={12} width={70} height={18} rx={2} fill="#f0f9ff" stroke="none" />
+      <line x1={1} y1={30} x2={71} y2={30} stroke="#d0d0d0" strokeWidth={1} />
+      {/* Decorative lines inside package */}
+      <line x1={8} y1={37} x2={50} y2={37} stroke="#e5e7eb" strokeWidth={1.5} />
+      <line x1={8} y1={43} x2={35} y2={43} stroke="#e5e7eb" strokeWidth={1.5} />
+    </svg>
+  );
+}
+
+function NoteMini() {
+  return (
+    <svg width={72} height={52} viewBox="0 0 72 52">
+      {/* Main rectangle - yellow note */}
+      <rect x={1} y={1} width={70} height={50} rx={2} fill="#fffacd" stroke="#333" strokeWidth={1} />
+      {/* Folded corner */}
+      <polygon points="62,1 71,1 71,10" fill="#f5f5dc" stroke="#333" strokeWidth={1} />
+      <line x1={62} y1={1} x2={71} y2={10} stroke="#333" strokeWidth={1} />
+      {/* Text lines */}
+      <line x1={8} y1={18} x2={45} y2={18} stroke="#d0d0d0" strokeWidth={1.5} />
+      <line x1={8} y1={26} x2={55} y2={26} stroke="#d0d0d0" strokeWidth={1.5} />
+      <line x1={8} y1={34} x2={40} y2={34} stroke="#d0d0d0" strokeWidth={1.5} />
+    </svg>
+  );
+}
+
 // ── Counter for unique node names ────────────────────────────
 let _counter = 2;
 function makeId() { return 'n_' + Math.random().toString(36).slice(2, 7); }
-
 // ── Palette component ────────────────────────────────────────
 
 export function Palette() {
@@ -48,8 +79,40 @@ export function Palette() {
     addNode(node);
   };
 
+  const handleAddPackage = () => {
+    const pkg: PackageNode = {
+      id:       makeId(),
+      type:     'package',
+      name:     `Package${_counter++}`,
+      pos:      { x: 100 + Math.random() * 260, y: 60 + Math.random() * 200 },
+      children: [],
+    };
+    addNode(pkg);
+  };
+
+  const handleAddNote = () => {
+    const note: NoteNode = {
+      id:            makeId(),
+      type:          'note',
+      name:          `Note${_counter++}`,
+      stereotype:    null,
+      pos:           { x: 100 + Math.random() * 260, y: 60 + Math.random() * 200 },
+      content:       ['Note text here'],
+      attachedToName: undefined,
+    };
+    addNode(note);
+  };
+
   const handleStartRelation = () => {
-    if (selectedNodeId) startDrawing(selectedNodeId);
+    if (!selectedNodeId || !selectedNode) return;
+    
+    // Notes cannot participate in UML relations
+    if (selectedNode.type === 'note') {
+      alert('Notes cannot have UML relations. Use the "Attached to" field in the sidebar to attach a note to a node.');
+      return;
+    }
+    
+    startDrawing(selectedNodeId);
   };
 
   return (
@@ -67,6 +130,24 @@ export function Palette() {
       >
         <NodeMini />
         <span className="text-[10px] font-mono text-gray-500 group-hover:text-gray-700 leading-none">node</span>
+      </button>
+
+      <button
+        onClick={handleAddPackage}
+        title="Add Package"
+        className="mx-2 mb-3 flex flex-col items-center gap-1 border border-gray-200 rounded p-1.5 hover:border-blue-400 hover:bg-blue-50 transition-colors cursor-pointer group"
+      >
+        <PackageMini />
+        <span className="text-[10px] font-mono text-gray-500 group-hover:text-blue-700 leading-none">package</span>
+      </button>
+
+      <button
+        onClick={handleAddNote}
+        title="Add Note"
+        className="mx-2 mb-3 flex flex-col items-center gap-1 border border-gray-200 rounded p-1.5 hover:border-yellow-400 hover:bg-yellow-50 transition-colors cursor-pointer group"
+      >
+        <NoteMini />
+        <span className="text-[10px] font-mono text-gray-500 group-hover:text-yellow-700 leading-none">note</span>
       </button>
 
       {/* ── Relations section ─────────────────────────── */}

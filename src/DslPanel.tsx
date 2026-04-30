@@ -1,91 +1,60 @@
 import { useState } from 'react';
 import { useDiagramStore } from './useDiagramStore';
-import { parseClassDiagram } from './diagrams/class/parser';
-import type { DiagramNode, RelationEdge } from './diagrams/class/types';
+import { parseClassDiagram, generateDSL, validateDSL } from './diagrams/class/parser';
+import { applyAutoLayout } from './diagrams/class/utils/autoLayout';
+import type { DiagramNode, PackageNode } from './diagrams/class/types';
+import { PACKAGE_HEADER_H, PACKAGE_PADDING } from './diagrams/class/constants';
 
 // DSL simplificado — bidireccional canvas ↔ código
 // Formato:
-//   class NombreClase {
-//     - id : Int
-//     + login() : Boolean
+//   classchart {
+//     package Domain {
+//       class User {
+//         - id : Int
+//         + login() : Boolean
+//       }
+//     }
 //   }
-//
-//   A -> B : label [1..*] association
-//   A --|> B : inheritance
-
-function nodeToDSL(node: DiagramNode): string {
-  // Package: simple format without body
-  if (node.type === 'package') {
-    return `package ${node.name}`;
-  }
-
-  const lines: string[] = [];
-  const header = node.stereotype
-    ? `${node.type}[${node.stereotype}] ${node.name}`
-    : `${node.type} ${node.name}`;
-  lines.push(`${header} {`);
-
-  if (node.type === 'enum') {
-    for (const lit of node.literals) {
-      lines.push(`  ${lit.name}`);
-    }
-  } else {
-    for (const a of node.attributes) {
-      lines.push(`  ${a.vis} ${a.name} : ${a.type}`);
-    }
-    for (const m of node.methods) {
-      const params = m.params.join(', ');
-      lines.push(`  ${m.vis} ${m.name}(${params}) : ${m.return}`);
-    }
-  }
-
-  lines.push('}');
-  return lines.join('\n');
-}
-
-function relationToDSL(rel: RelationEdge, nodes: DiagramNode[]): string {
-  const from = nodes.find((n) => n.id === rel.from)?.name || 'Unknown';
-  const to = nodes.find((n) => n.id === rel.to)?.name || 'Unknown';
-
-  let op = '->';
-  switch (rel.type) {
-    case 'dependency': op = '-->'; break;
-    case 'inheritance': op = '--|>'; break;
-    case 'implementation': op = '..|>'; break;
-    case 'composition': op = '--*'; break;
-    case 'aggregation': op = '--o'; break;
-  }
-
-  const labelPart = rel.label ? ` : ${rel.label}` : '';
-  const cardPart = (rel.fromCardinality || rel.toCardinality)
-    ? ` [${rel.fromCardinality || ''}..${rel.toCardinality || ''}]`
-    : '';
-
-  return `${from} ${op} ${to}${labelPart}${cardPart}`;
-}
 
 export function DslPanel() {
   const nodes = useDiagramStore((s) => s.nodes);
   const relations = useDiagramStore((s) => s.relations);
+  const nodeParent = useDiagramStore((s) => s.nodeParent);
   const addNode = useDiagramStore((s) => s.addNode);
   const deleteNode = useDiagramStore((s) => s.deleteNode);
   const addRelation = useDiagramStore((s) => s.addRelation);
   const deleteRelation = useDiagramStore((s) => s.deleteRelation);
 
   const getFullDSL = () => {
-    const nodesDSL = nodes.map(nodeToDSL).join('\n\n');
-    const relsDSL = relations.map((r) => relationToDSL(r, nodes)).join('\n');
-    return nodesDSL + '\n\n' + relsDSL;
+    const fullDSL = generateDSL(nodes, relations, nodeParent);
+
+    if (nodes.length > 0 || relations.length > 0) {
+      return `classchart {\n${fullDSL}\n}`;
+    }
+    return fullDSL;
   };
 
   const [dsl, setDsl] = useState(getFullDSL);
   const [error, setError] = useState('');
+  const [validationErrors, setValidationErrors] = useState<ReturnType<typeof validateDSL>>([]);
 
   const apply = () => {
     setError('');
+    setValidationErrors([]);
+
+    // Run DSL validation before parsing
+    const errors = validateDSL(dsl);
+    const criticalErrors = errors.filter(e => e.severity === 'error');
+
+    if (criticalErrors.length > 0) {
+      setValidationErrors(errors);
+      setError(`DSL validation failed: ${criticalErrors.length} error(s) found`);
+      return;
+    }
+
     try {
-      const { nodes: parsedNodes, relations: parsedRels } = parseClassDiagram(dsl);
-      
+      const { nodes: parsedNodes, relations: parsedRels, hierarchy } = parseClassDiagram(dsl);
+
       const existingNodes = [...nodes];
       const existingRels = [...relations];
 
@@ -94,18 +63,84 @@ export function DslPanel() {
 
       const nameToId = new Map<string, string>();
 
-      let posX = 80, posY = 80;
-      for (const n of parsedNodes) {
+      // First pass: determine which nodes are children
+      const childIds = new Set<string>();
+      for (const children of hierarchy.values()) {
+        for (const cid of children) childIds.add(cid);
+      }
+
+      // Check if parsed nodes have explicit positions from DSL (non-zero)
+      const hasExplicitPositions = parsedNodes.some(n => n.pos.x !== 0 || n.pos.y !== 0);
+
+      // If no explicit positions in DSL, apply auto-layout
+      let nodesToAdd = parsedNodes;
+      if (!hasExplicitPositions) {
+        // Build a temporary nodeParent map from hierarchy for auto-layout
+        const tempNodeParent = new Map<string, string>();
+        for (const [parentId, children] of hierarchy.entries()) {
+          for (const childId of children) {
+            tempNodeParent.set(childId, parentId);
+          }
+        }
+        nodesToAdd = applyAutoLayout(parsedNodes, tempNodeParent);
+      }
+
+      for (const n of nodesToAdd) {
         const old = existingNodes.find(en => en.name === n.name);
+        const isChild = childIds.has(n.id);
+
         if (old) {
           n.id = old.id;
-          n.pos = old.pos;
-        } else {
-          n.pos = { x: posX, y: posY };
-          posX += 240; if (posX > 700) { posX = 80; posY += 200; }
+          // Keep old position only for root nodes that don't have explicit DSL positions
+          if (!isChild && !hasExplicitPositions) {
+            n.pos = old.pos;
+          }
         }
+
+        // For child nodes without explicit positions, ensure they have relative positions
+        if (isChild && n.pos.x === 0 && n.pos.y === 0) {
+          // Will be positioned relative to parent - set sensible default
+          n.pos = { x: PACKAGE_PADDING, y: PACKAGE_HEADER_H + PACKAGE_PADDING };
+        }
+
         nameToId.set(n.name, n.id);
         addNode(n);
+      }
+
+      // Update hierarchy references (since node IDs may have changed)
+      // and set up parent-child relationships via store
+      for (const [parentId, childrenIds] of hierarchy) {
+        const parentNode = parsedNodes.find((n) => n.id === parentId);
+        if (!parentNode) continue;
+
+        // Find the actual store id for this parent
+        const actualParentId = nameToId.get(parentNode.name) || parentId;
+
+        for (const childId of childrenIds) {
+          const childNode = parsedNodes.find((n) => n.id === childId);
+          if (!childNode) continue;
+          const actualChildId = nameToId.get(childNode.name) || childId;
+
+          // The child already has a relative position and is already in the package's
+          // children array from the parser. We just need to register in nodeParent.
+          // Since addChild would re-convert coords, we directly set up the relationship
+          // using the store's internal mechanism.
+          const store = useDiagramStore.getState();
+          const newParent = new Map(store.nodeParent);
+          newParent.set(actualChildId, actualParentId);
+          useDiagramStore.setState({ nodeParent: newParent });
+
+          // Also ensure the package node's children array has the actual ID
+          const pkgNode = useDiagramStore.getState().nodes.find((n) => n.id === actualParentId);
+          if (pkgNode && pkgNode.type === 'package') {
+            const pkg = pkgNode as PackageNode;
+            if (!pkg.children.includes(actualChildId)) {
+              useDiagramStore.getState().updateNode(actualParentId, {
+                children: [...pkg.children.filter((c) => c !== childId), actualChildId],
+              } as Partial<DiagramNode>);
+            }
+          }
+        }
       }
 
       for (const r of parsedRels) {
@@ -165,12 +200,21 @@ export function DslPanel() {
         }}
         spellCheck={false}
         className="flex-1 resize-none font-mono text-[11px] text-gray-800 bg-gray-50 p-3 focus:outline-none leading-relaxed min-h-0"
-        placeholder={`package Domain\n\nclass User {\n  - id : Int\n  + login() : Boolean\n}\n\nenum Status {\n  ACTIVE\n  INACTIVE\n}`}
+        placeholder={`classchart {\n  package Domain {\n    class User {\n      - id : Int\n      + login() : Boolean\n    }\n  }\n\n  enum Status {\n    ACTIVE\n    INACTIVE\n  }\n}`}
       />
 
       {error && (
         <div className="px-3 py-1.5 text-[9px] font-mono text-red-500 border-t border-red-100 bg-red-50 shrink-0">
           ⚠ {error}
+          {validationErrors.length > 0 && (
+            <div className="mt-1 max-h-20 overflow-y-auto">
+              {validationErrors.map((err, i) => (
+                <div key={i} className={err.severity === 'error' ? 'text-red-600' : 'text-yellow-600'}>
+                  {err.line && `[Line ${err.line}]`} {err.message}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -1,7 +1,11 @@
+import { useEffect } from 'react';
 import { useDiagramStore } from './useDiagramStore';
 import { ClassNodeRenderer } from './diagrams/class/components/ClassNodeRenderer';
 import { PackageNodeRenderer } from './diagrams/class/components/PackageNodeRenderer';
+import { NoteNodeRenderer } from './diagrams/class/components/NoteNodeRenderer';
 import { ClassRelationRenderer } from './diagrams/class/components/ClassRelationRenderer';
+import type { ClassDiagramNode, PackageNode, NoteNode } from './diagrams/class/types';
+import { getNodeDepth } from './diagrams/class/utils/depth';
 
 export function Canvas() {
   const nodes       = useDiagramStore((s) => s.nodes);
@@ -11,8 +15,31 @@ export function Canvas() {
   const isDrawing        = useDiagramStore((s) => s.isDrawingRelation);
   const drawingFromId    = useDiagramStore((s) => s.drawingFromId);
   const cancelDrawing    = useDiagramStore((s) => s.cancelDrawingRelation);
+  const nodeParent       = useDiagramStore((s) => s.nodeParent);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        const selectedNodeId = useDiagramStore.getState().selectedNodeId;
+        const selectedRelationId = useDiagramStore.getState().selectedRelationId;
+        
+        if (selectedNodeId) {
+          useDiagramStore.getState().deleteNode(selectedNodeId);
+        } else if (selectedRelationId) {
+          useDiagramStore.getState().deleteRelation(selectedRelationId);
+        }
+      }
+    };
+    
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   const fromNode = nodes.find((n) => n.id === drawingFromId);
+
+  // Only render root-level nodes (nodes without a parent package)
+  // Child nodes are rendered inside their PackageNodeRenderer
+  const rootNodes = nodes.filter((n) => !nodeParent.has(n.id));
 
   return (
     <div
@@ -48,19 +75,27 @@ export function Canvas() {
         </div>
       )}
 
-      <svg className="absolute inset-0 pointer-events-none w-full h-full overflow-visible">
-        <g className="pointer-events-auto">
-          {relations.map((rel) => (
-            <ClassRelationRenderer key={rel.id} relation={rel} />
-          ))}
-        </g>
-      </svg>
+      {/* ── SVG Relations: Always on top with highest z-index ── */}
+      <div style={{ position: 'absolute', inset: 0, zIndex: 9999, pointerEvents: 'none' }}>
+        <svg className="w-full h-full overflow-visible" style={{ pointerEvents: 'none' }}>
+          <g style={{ pointerEvents: 'auto' }}>
+            {relations.map((rel) => (
+              <ClassRelationRenderer key={rel.id} relation={rel} />
+            ))}
+          </g>
+        </svg>
+      </div>
 
-      {nodes.map((node) => (
-        node.type === 'package' 
-          ? <PackageNodeRenderer key={node.id} node={node} />
-          : <ClassNodeRenderer key={node.id} node={node} />
-      ))}
+      {rootNodes.map((node) => {
+        // Calculate depth for z-index layering
+        const depth = getNodeDepth(node.id, nodeParent);
+        if (node.type === 'package') {
+          return <PackageNodeRenderer key={node.id} node={node as PackageNode} depth={depth} />;
+        } else if (node.type === 'note') {
+          return <NoteNodeRenderer key={node.id} node={node as NoteNode} depth={depth + 10} />;
+        }
+        return <ClassNodeRenderer key={node.id} node={node as ClassDiagramNode} depth={depth} />;
+      })}
     </div>
   );
 }

@@ -6,9 +6,15 @@ import { HEADER_H, ROW_H, PAD_H, PAD_V, VIS_COLORS } from '../constants';
 
 interface ClassNodeProps {
   node: ClassDiagramNode;
+  /** If rendered inside a package, the parent package's absolute canvas position */
+  parentOffset?: { x: number; y: number };
+  /** If rendered inside a package, the package's visual dimensions (for detach check) */
+  parentBounds?: { w: number; h: number };
+  /** Depth in the hierarchy for z-index calculation */
+  depth?: number;
 }
 
-export function ClassNodeRenderer({ node }: ClassNodeProps) {
+export function ClassNodeRenderer({ node, parentOffset, parentBounds, depth = 10 }: ClassNodeProps) {
   const selectNode = useDiagramStore((s) => s.selectNode);
   const moveNode   = useDiagramStore((s) => s.moveNode);
   const addChild   = useDiagramStore((s) => s.addChild);
@@ -22,48 +28,59 @@ export function ClassNodeRenderer({ node }: ClassNodeProps) {
   const drawingFromId = useDiagramStore((s) => s.drawingFromId);
   const completeDrawing = useDiagramStore((s) => s.completeDrawingRelation);
 
-  // Usa el hook para separar la lógica de drag de la presentación
+  const W = calcWidth(node);
+  const H = calcHeight(node, W);
+
   const { 
     onPointerDown: onDragStart, 
     onPointerMove: onDragMove, 
     onPointerUp: onDragEnd,
     isInCollision,
-    containingPackageId,
   } = useDragWithCollision({
     nodeId: node.id,
     nodePos: node.pos,
     onMove: (pos) => moveNode(node.id, pos),
-    onDragEnd: () => {
-      // Si el nodo estaba en colisión, ancla al package
-      if (isInCollision && containingPackageId) {
-        addChild(containingPackageId, node.id);
-      } else {
-        // Si no está en colisión pero tenía parent, desancla
-        const currentParent = getParent(node.id);
-        if (currentParent) {
+    // collision info comes directly from the ref — always fresh, never stale
+    onDragEnd: (_finalPos, collision) => {
+      const currentParent = getParent(node.id);
+
+      if (currentParent && parentOffset && parentBounds) {
+        // ── Node is INSIDE a package — check if dragged outside ──
+        // Use the parent's FIXED visual bounds (not dynamic), so the
+        // package doesn't grow while dragging and you can actually exit
+        const absX = node.pos.x + parentOffset.x;
+        const absY = node.pos.y + parentOffset.y;
+        const margin = 5;
+
+        const isInside =
+          absX >= parentOffset.x + margin &&
+          absX + W <= parentOffset.x + parentBounds.w - margin &&
+          absY >= parentOffset.y + margin &&
+          absY + H <= parentOffset.y + parentBounds.h - margin;
+
+        if (!isInside) {
           removeChild(currentParent, node.id);
+        }
+      } else if (!currentParent) {
+        // ── Root node — check if dropped inside a package ──
+        if (collision.isInCollision && collision.containingPackageId) {
+          addChild(collision.containingPackageId, node.id);
         }
       }
     },
     allNodes,
-    getNodeBounds: getClassNodeBounds,
+    getNodeBounds: (n) => getClassNodeBounds(n, allNodes),
+    parentOffset,
   });
 
-  // Manejo especial del pointer down para incluir lógica de relaciones
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
-    // Si estamos en modo dibujo, este click completa la relación
     if (isDrawing) {
       completeDrawing(node.id);
       return;
     }
-
-    // Click normal: seleccionar y preparar drag
     selectNode(node.id);
     onDragStart(e);
   };
-
-  const W = calcWidth(node);
-  const H = calcHeight(node, W);
 
   const isEnum = node.type === 'enum';
   const isIface = node.type === 'interface';
@@ -77,7 +94,7 @@ export function ClassNodeRenderer({ node }: ClassNodeProps) {
 
   return (
     <svg
-      style={{ position: 'absolute', left: node.pos.x, top: node.pos.y, overflow: 'visible', cursor: isDrawing ? 'crosshair' : 'move' }}
+      style={{ position: 'absolute', left: node.pos.x, top: node.pos.y, overflow: 'visible', cursor: isDrawing ? 'crosshair' : 'move', zIndex: depth }}
       width={W}
       height={H}
       onPointerDown={onPointerDown}
@@ -129,7 +146,6 @@ export function ClassNodeRenderer({ node }: ClassNodeProps) {
         </text>
       ))}
 
-      {/* Separator before methods (only if not interface, because interface doesn't have attributes section) */}
       {!isEnum && !isIface && (
         <line x1={0} y1={methSectionY - 1} x2={W} y2={methSectionY - 1} stroke="#bbb" strokeWidth={1} />
       )}

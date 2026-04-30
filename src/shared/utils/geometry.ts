@@ -1,4 +1,15 @@
-import type { Point, Rect } from '../types/base';
+import type { Point, Rect, NodePos } from '../types/base';
+
+/**
+ * Rounds a position to integer coordinates.
+ * Use this whenever a position is saved to the store to avoid float precision issues.
+ */
+export function roundPos(pos: { x: number; y: number }): NodePos {
+  return {
+    x: Math.round(pos.x),
+    y: Math.round(pos.y),
+  };
+}
 
 /**
  * Calculates the intersection point of a line segment from (x1, y1) to (x2, y2)

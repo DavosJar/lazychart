@@ -1,5 +1,5 @@
 import type { ChangeEvent } from 'react';
-import type { DiagramNode, UMLAttribute, UMLMethod, UMLEnumLiteral, ClassRelationType } from './diagrams/class/types';
+import type { ClassDiagramNode, NoteNode, UMLAttribute, UMLMethod, UMLEnumLiteral, ClassRelationType } from './diagrams/class/types';
 import { VisibilityButton } from './shared/components';
 import { useDiagramStore } from './useDiagramStore';
 
@@ -33,69 +33,69 @@ export function Sidebar() {
 
   // ── Attribute handlers ──────────────────────────────────
   const onAttrChange = (idx: number, field: keyof UMLAttribute, value: string) => {
-    if (!node) return;
+    if (!node || node.type === 'package') return;
     updateNode(node.id, {
-      attributes: node.attributes.map((a, i) => i === idx ? { ...a, [field]: value } : a),
+      attributes: (node as ClassDiagramNode).attributes.map((a, i) => i === idx ? { ...a, [field]: value } : a),
     });
   };
   const addAttr = () => {
-    if (!node) return;
-    updateNode(node.id, { attributes: [...node.attributes, { vis: '-', name: 'newAttr', type: 'String' }] });
+    if (!node || node.type === 'package') return;
+    updateNode(node.id, { attributes: [...(node as ClassDiagramNode).attributes, { vis: '-', name: 'newAttr', type: 'String' }] });
   };
   const removeAttr = (idx: number) => {
-    if (!node) return;
-    updateNode(node.id, { attributes: node.attributes.filter((_, i) => i !== idx) });
+    if (!node || node.type === 'package') return;
+    updateNode(node.id, { attributes: (node as ClassDiagramNode).attributes.filter((_, i) => i !== idx) });
   };
 
   // ── Method handlers ─────────────────────────────────────
   const onMethodChange = (idx: number, field: keyof UMLMethod, value: unknown) => {
-    if (!node) return;
+    if (!node || node.type === 'package') return;
     updateNode(node.id, {
-      methods: node.methods.map((m, i) => (i === idx ? { ...m, [field]: value } : m)),
+      methods: (node as ClassDiagramNode).methods.map((m, i) => (i === idx ? { ...m, [field]: value } : m)),
     });
   };
 
   const addParam = (mIdx: number) => {
-    if (!node) return;
-    const method = node.methods[mIdx];
+    if (!node || node.type === 'package') return;
+    const method = (node as ClassDiagramNode).methods[mIdx];
     onMethodChange(mIdx, 'params', [...method.params, 'arg: String']);
   };
 
   const updateParam = (mIdx: number, pIdx: number, value: string) => {
-    if (!node) return;
-    const method = node.methods[mIdx];
+    if (!node || node.type === 'package') return;
+    const method = (node as ClassDiagramNode).methods[mIdx];
     const newParams = method.params.map((p, i) => (i === pIdx ? value : p));
     onMethodChange(mIdx, 'params', newParams);
   };
 
   const removeParam = (mIdx: number, pIdx: number) => {
-    if (!node) return;
-    const method = node.methods[mIdx];
+    if (!node || node.type === 'package') return;
+    const method = (node as ClassDiagramNode).methods[mIdx];
     onMethodChange(mIdx, 'params', method.params.filter((_, i) => i !== pIdx));
   };
   const addMethod = () => {
-    if (!node) return;
-    updateNode(node.id, { methods: [...node.methods, { vis: '+', name: 'method', params: [], return: 'void' }] });
+    if (!node || node.type === 'package') return;
+    updateNode(node.id, { methods: [...(node as ClassDiagramNode).methods, { vis: '+', name: 'method', params: [], return: 'void' }] });
   };
   const removeMethod = (idx: number) => {
-    if (!node) return;
-    updateNode(node.id, { methods: node.methods.filter((_, i) => i !== idx) });
+    if (!node || node.type === 'package') return;
+    updateNode(node.id, { methods: (node as ClassDiagramNode).methods.filter((_, i) => i !== idx) });
   };
 
   // ── Literal handlers (enum) ─────────────────────────────
   const onLiteralChange = (idx: number, value: string) => {
-    if (!node) return;
+    if (!node || node.type === 'package') return;
     updateNode(node.id, {
-      literals: node.literals.map((l, i) => i === idx ? { name: value } : l),
+      literals: (node as ClassDiagramNode).literals.map((l, i) => i === idx ? { name: value } : l),
     });
   };
   const addLiteral = () => {
-    if (!node) return;
-    updateNode(node.id, { literals: [...node.literals, { name: 'VALUE' }] });
+    if (!node || node.type === 'package') return;
+    updateNode(node.id, { literals: [...(node as ClassDiagramNode).literals, { name: 'VALUE' }] });
   };
   const removeLiteral = (idx: number) => {
-    if (!node) return;
-    updateNode(node.id, { literals: node.literals.filter((_, i) => i !== idx) });
+    if (!node || node.type === 'package') return;
+    updateNode(node.id, { literals: (node as ClassDiagramNode).literals.filter((_, i) => i !== idx) });
   };
 
   // ── Empty state ─────────────────────────────────────────
@@ -177,10 +177,175 @@ export function Sidebar() {
   // At this point node is guaranteed to exist (we returned if !node && !relation, and if relation)
   if (!node) return null;
 
-  const isEnum       = node.type === 'enum';
-  const isInterface  = node.type === 'interface';
-  const isPackage    = node.type === 'package';
-  const hasMethods   = node.type === 'class' || node.type === 'abstract';
+  // ── NOTE NODE SIDEBAR ──────────────────────────────────
+  if (node.type === 'note') {
+    const noteNode = node as NoteNode;
+    return (
+      <aside className="w-64 shrink-0 bg-gray-50 border-l border-gray-200 flex flex-col overflow-hidden">
+        <div className="px-3 py-2 border-b border-gray-200 flex items-center gap-2 shrink-0">
+          <span className="text-[10px] font-mono text-gray-400 uppercase tracking-widest flex-1">note properties</span>
+          <button
+            onClick={() => deleteNode(node.id)}
+            className="text-[10px] font-mono text-red-400 hover:text-red-600 border border-red-200 hover:border-red-400 rounded px-1.5 py-0.5 transition-colors"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-3">
+          {/* ── Identity ─────────────────────────────── */}
+          <div className={sectionCls}>
+            <div className={titleCls}>identity</div>
+
+            <div className="mb-2">
+              <label className={labelCls}>name</label>
+              <input
+                type="text"
+                value={node.name}
+                onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                  updateNode(node.id, { name: e.target.value })
+                }
+                className={`${inputCls} mt-0.5`}
+              />
+            </div>
+
+            <div className="mb-2">
+              <label className={labelCls}>type</label>
+              <div className="mt-0.5 px-1.5 py-0.5 bg-yellow-50 rounded text-xs font-mono text-yellow-700 border border-yellow-200">
+                note
+              </div>
+            </div>
+          </div>
+
+          {/* ── Note Content ─────────────────────────── */}
+          <div className={sectionCls}>
+            <div className={titleCls}>content</div>
+            <div className="flex flex-col gap-1">
+              {noteNode.content.map((line, idx) => (
+                <div key={idx} className="grid grid-cols-[1fr_18px] gap-1 items-center">
+                  <input
+                    type="text"
+                    value={line}
+                    onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                      const newContent = [...noteNode.content];
+                      newContent[idx] = e.target.value;
+                      updateNode(node.id, { content: newContent });
+                    }}
+                    className={inputCls}
+                  />
+                  <button
+                    onClick={() => {
+                      const newContent = noteNode.content.filter((_, i) => i !== idx);
+                      updateNode(node.id, { content: newContent });
+                    }}
+                    className={rmBtnCls}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+            <button
+              onClick={() => updateNode(node.id, { content: [...noteNode.content, 'New line'] })}
+              className={addBtnCls}
+            >
+              + line
+            </button>
+          </div>
+
+          {/* ── Attached To ──────────────────────────── */}
+          <div className={sectionCls}>
+            <div className={titleCls}>attached to</div>
+            <input
+              type="text"
+              value={noteNode.attachedToName || ''}
+              onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                updateNode(node.id, { attachedToName: e.target.value || undefined })
+              }
+              className={inputCls}
+              placeholder="Node name to attach to..."
+            />
+          </div>
+        </div>
+      </aside>
+    );
+  }
+
+  // ── PACKAGE NODE SIDEBAR ─────────────────────────────────
+  if (node.type === 'package') {
+    return (
+      <aside className="w-64 shrink-0 bg-gray-50 border-l border-gray-200 flex flex-col overflow-hidden">
+        <div className="px-3 py-2 border-b border-gray-200 flex items-center gap-2 shrink-0">
+          <span className="text-[10px] font-mono text-gray-400 uppercase tracking-widest flex-1">package properties</span>
+          <button
+            onClick={() => deleteNode(node.id)}
+            className="text-[10px] font-mono text-red-400 hover:text-red-600 border border-red-200 hover:border-red-400 rounded px-1.5 py-0.5 transition-colors"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-3">
+          {/* ── Identity ─────────────────────────────────── */}
+          <div className={sectionCls}>
+            <div className={titleCls}>identity</div>
+
+            <div className="mb-2">
+              <label className={labelCls}>name</label>
+              <input
+                type="text"
+                value={node.name}
+                onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                  updateNode(node.id, { name: e.target.value })
+                }
+                className={`${inputCls} mt-0.5`}
+              />
+            </div>
+
+            <div className="mb-2">
+              <label className={labelCls}>type</label>
+              <div className="mt-0.5 px-1.5 py-0.5 bg-gray-100 rounded text-xs font-mono text-gray-600 border border-gray-200">
+                package
+              </div>
+            </div>
+          </div>
+
+          {/* ── Package: Children ─────────────────────────── */}
+          <div className={sectionCls}>
+            <div className={titleCls}>children (anchored nodes)</div>
+            {childrenIds.length === 0 ? (
+              <p className="text-[10px] font-mono text-gray-400 italic">
+                (drag nodes over this package to anchor them)
+              </p>
+            ) : (
+              <div className="flex flex-col gap-1 max-h-32 overflow-y-auto">
+                {childrenIds.map((childId) => {
+                  const childNode = nodes.find((n) => n.id === childId);
+                  return (
+                    <div key={childId} className="flex items-center justify-between bg-white rounded px-1.5 py-0.5 text-[10px] font-mono">
+                      <span className="text-gray-600">{childNode?.name || 'unknown'}</span>
+                      <button
+                        onClick={() => removeChild(node.id, childId)}
+                        className={rmBtnCls}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      </aside>
+    );
+  }
+
+  // ── CLASS DIAGRAM NODE SIDEBAR ───────────────────────────
+  const classNode = node as ClassDiagramNode;
+  const isEnum       = classNode.type === 'enum';
+  const isInterface  = classNode.type === 'interface';
+  const hasMethods   = classNode.type === 'class' || classNode.type === 'abstract';
 
   return (
     <aside className="w-64 shrink-0 bg-gray-50 border-l border-gray-200 flex flex-col overflow-hidden">
@@ -216,22 +381,21 @@ export function Sidebar() {
           <div className="mb-2">
             <label className={labelCls}>type</label>
             <select
-              value={node.type}
+              value={classNode.type}
               onChange={(e: ChangeEvent<HTMLSelectElement>) => {
-                const t = e.target.value as DiagramNode['type'];
+                const t = e.target.value as ClassDiagramNode['type'];
                 updateNode(node.id, {
                   type: t,
-                  stereotype: t !== 'class' && t !== 'package' ? t : null,
+                  stereotype: t !== 'class' ? t : null,
                   // Smart cleanup based on type
-                  literals:   t === 'enum' ? (node.literals.length ? node.literals : [{ name: 'VALUE' }]) : [],
-                  attributes: t !== 'enum' && t !== 'interface' && t !== 'package' ? node.attributes : [],
-                  methods:    (t === 'class' || t === 'abstract' || t === 'interface') ? node.methods : [],
-                  children:   t === 'package' ? [] : undefined,
+                  literals:   t === 'enum' ? (classNode.literals.length ? classNode.literals : [{ name: 'VALUE' }]) : [],
+                  attributes: t !== 'enum' && t !== 'interface' ? classNode.attributes : [],
+                  methods:    (t === 'class' || t === 'abstract' || t === 'interface') ? classNode.methods : [],
                 });
               }}
               className={`${selectCls} w-full mt-0.5`}
             >
-              {(['class', 'interface', 'abstract', 'enum', 'package'] as const).map((t) => (
+              {(['class', 'interface', 'abstract', 'enum'] as const).map((t) => (
                 <option key={t} value={t}>{t}</option>
               ))}
             </select>
@@ -254,41 +418,12 @@ export function Sidebar() {
           </div>
         )}
 
-        {/* ── Package: Children ─────────────────────────── */}
-        {isPackage && (
-          <div className={sectionCls}>
-            <div className={titleCls}>children (anchored nodes)</div>
-            {childrenIds.length === 0 ? (
-              <p className="text-[10px] font-mono text-gray-400 italic">
-                (drag nodes over this package to anchor them)
-              </p>
-            ) : (
-              <div className="flex flex-col gap-1 max-h-32 overflow-y-auto">
-                {childrenIds.map((childId) => {
-                  const childNode = nodes.find((n) => n.id === childId);
-                  return (
-                    <div key={childId} className="flex items-center justify-between bg-white rounded px-1.5 py-0.5 text-[10px] font-mono">
-                      <span className="text-gray-600">{childNode?.name || 'unknown'}</span>
-                      <button
-                        onClick={() => removeChild(node.id, childId)}
-                        className={rmBtnCls}
-                      >
-                        ×
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
         {/* ── Enum: Literals ───────────────────────────── */}
         {isEnum && (
           <div className={sectionCls}>
             <div className={titleCls}>literals</div>
             <div className="flex flex-col gap-1">
-              {node.literals.map((lit: UMLEnumLiteral, idx) => (
+              {classNode.literals.map((lit: UMLEnumLiteral, idx) => (
                 <div key={idx} className="grid grid-cols-[1fr_18px] gap-1 items-center">
                   <input
                     type="text"
@@ -311,7 +446,7 @@ export function Sidebar() {
           <div className={sectionCls}>
             <div className={titleCls}>attributes</div>
             <div className="flex flex-col gap-1">
-              {node.attributes.map((attr, idx) => (
+              {classNode.attributes.map((attr, idx) => (
                 <div key={idx} className="grid grid-cols-[24px_1fr_60px_18px] gap-1 items-center">
                   <VisibilityButton
                     value={attr.vis}
@@ -347,7 +482,7 @@ export function Sidebar() {
           <div className={sectionCls}>
             <div className={titleCls}>methods</div>
             <div className="flex flex-col gap-3">
-              {node.methods.map((method, mIdx) => (
+              {classNode.methods.map((method, mIdx) => (
                 <div key={mIdx} className="border border-gray-200 rounded p-1.5 bg-white shadow-sm">
                   <div className="grid grid-cols-[24px_1fr_60px_18px] gap-1 items-center mb-1.5">
                     <VisibilityButton

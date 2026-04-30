@@ -26,19 +26,32 @@ export interface UMLEnumLiteral {
 
 // ── Class Diagram Specific Types ──────────────────────────────
 
-export type ClassType = 'class' | 'interface' | 'abstract' | 'enum' | 'package';
+/** ClassType: ONLY for class, interface, abstract, enum (NOT package) */
+export type ClassType = 'class' | 'interface' | 'abstract' | 'enum';
 
 export interface ClassDiagramNode extends DiagramNodeBase {
   type: ClassType;
   stereotype: string | null;
-  /** Sólo para class / interface / abstract (package no tiene) */
   attributes: UMLAttribute[];
-  /** Sólo para class / abstract (package no tiene) */
   methods: UMLMethod[];
-  /** Sólo para enum (package no tiene) */
   literals: UMLEnumLiteral[];
-  /** Sólo para package: IDs de nodos anclados dentro del package */
-  children?: string[];
+}
+
+/** PackageNode: A completely independent node type for packages.
+ *  Acts as a visual container — size auto-calculated from children. */
+export interface PackageNode extends DiagramNodeBase {
+  type: 'package';
+  /** IDs of nodes anchored inside this package */
+  children: string[];
+}
+
+/** NoteNode: UML Note annotation with folded corner.
+ *  Can be standalone or attached to another element. */
+export interface NoteNode extends DiagramNodeBase {
+  type: 'note';
+  stereotype: null; // Notes don't have stereotypes
+  content: string[]; // Multiple lines of text content
+  attachedToName?: string; // Optional: name of node this note is attached to
 }
 
 // ── Relations ─────────────────────────────────────────────────
@@ -59,9 +72,9 @@ export interface ClassRelationEdge extends RelationEdgeBase {
 }
 
 // ── Backward compatibility aliases ────────────────────────────
-// These are used internally to avoid breaking imports during migration
+// DiagramNode is now a union of ClassDiagramNode, PackageNode, and NoteNode
 
-export type DiagramNode = ClassDiagramNode;
+export type DiagramNode = ClassDiagramNode | PackageNode | NoteNode;
 export type RelationType = ClassRelationType;
 export type RelationEdge = ClassRelationEdge;
 
@@ -70,7 +83,7 @@ export type RelationEdge = ClassRelationEdge;
 import type { NodePos } from '../../shared/types/base';
 
 export interface DiagramState {
-  nodes: ClassDiagramNode[];
+  nodes: DiagramNode[];
   relations: ClassRelationEdge[];
   selectedNodeId: string | null;
   selectedRelationId: string | null;
@@ -83,8 +96,8 @@ export interface DiagramState {
   nodeParent: Map<string, string>;
 
   // Actions — nodes
-  addNode: (node: ClassDiagramNode) => void;
-  updateNode: (id: string, changes: Partial<ClassDiagramNode>) => void;
+  addNode: (node: DiagramNode) => void;
+  updateNode: (id: string, changes: Partial<DiagramNode>) => void;
   moveNode: (id: string, pos: NodePos) => void;
   moveNodeWithChildren: (id: string, pos: NodePos) => void;
   selectNode: (id: string | null) => void;

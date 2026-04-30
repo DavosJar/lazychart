@@ -1,13 +1,21 @@
-import type { ClassDiagramNode } from '../types';
+import type { ClassDiagramNode, DiagramNode, PackageNode, NoteNode } from '../types';
 import type { Rect, DiagramNodeBase } from '../../../shared/types/base';
-import { HEADER_H, ROW_H, PAD_H, PAD_V, MIN_W, PACKAGE_MIN_W, PACKAGE_MIN_H, PACKAGE_PADDING } from '../constants';
+import { HEADER_H, ROW_H, PAD_H, PAD_V, MIN_W, PACKAGE_MIN_W, PACKAGE_MIN_H, PACKAGE_PADDING, NOTE_MIN_W, NOTE_MIN_H, NOTE_PADDING, NOTE_LINE_HEIGHT } from '../constants';
 
 // ── Text measurement (offscreen canvas) ─────────────────────
-const _ctx = document.createElement('canvas').getContext('2d')!;
+let _ctx: CanvasRenderingContext2D | null = null;
+
+function getTextContext(): CanvasRenderingContext2D {
+  if (!_ctx) {
+    _ctx = document.createElement('canvas').getContext('2d')!;
+  }
+  return _ctx;
+}
 
 export function measureText(text: string, size: number, bold = false): number {
-  _ctx.font = `${bold ? 'bold ' : ''}${size}px 'Courier New', monospace`;
-  return _ctx.measureText(text).width;
+  const ctx = getTextContext();
+  ctx.font = `${bold ? 'bold ' : ''}${size}px 'Courier New', monospace`;
+  return ctx.measureText(text).width;
 }
 
 export function calcWidth(node: ClassDiagramNode): number {
@@ -54,56 +62,102 @@ export function calcHeight(node: ClassDiagramNode, W: number): number {
 }
 
 /**
- * Calculates the size of a package node based on its children
- * If no children: returns minimum dimensions (200x150)
- * If has children: calculates size to contain them with padding
+ * Calculates the size of a NoteNode based on its content.
+ * @param node - The NoteNode to measure
+ * @returns { w: number; h: number }
  */
-export function calcPackageSize(children: ClassDiagramNode[]): { w: number; h: number } {
+export function calcNoteSize(node: NoteNode): { w: number; h: number } {
+  const lineCount = node.content.length;
+  const W = Math.max(NOTE_MIN_W, NOTE_PADDING * 2 + 100); // Minimum width with some content space
+  const textHeight = lineCount * NOTE_LINE_HEIGHT;
+  const H = Math.max(NOTE_MIN_H, NOTE_PADDING + textHeight + NOTE_PADDING);
+  
+  return { w: W, h: H };
+}
+
+/**
+ * Calculates the auto-size of a package node based on its children.
+ * Children positions are RELATIVE TO THE PACKAGE ORIGIN (top-left corner).
+ * Returns total outer dimensions including tab and body.
+ */
+export function calcPackageSize(
+  pkg: PackageNode,
+  allNodes: DiagramNode[],
+): { w: number; h: number } {
+  const children = allNodes.filter((n) => pkg.children.includes(n.id));
+
   if (children.length === 0) {
     return { w: PACKAGE_MIN_W, h: PACKAGE_MIN_H };
   }
 
-  // Calculate bounding box of all children
-  let maxX = 0;
-  let maxY = 0;
+  let maxRight = 0;
+  let maxBottom = 0;
 
   for (const child of children) {
+    let childW: number;
+    let childH: number;
+
     if (child.type === 'package') {
-      const { w, h } = calcPackageSize([]);
-      maxX = Math.max(maxX, child.pos.x + w);
-      maxY = Math.max(maxY, child.pos.y + h);
+      const nested = calcPackageSize(child as PackageNode, allNodes);
+      childW = nested.w;
+      childH = nested.h;
+    } else if (child.type === 'note') {
+      const noteChild = child as NoteNode;
+      const noteSize = calcNoteSize(noteChild);
+      childW = noteSize.w;
+      childH = noteSize.h;
     } else {
-      const w = calcWidth(child);
-      const h = calcHeight(child, w);
-      maxX = Math.max(maxX, child.pos.x + w);
-      maxY = Math.max(maxY, child.pos.y + h);
+      const classChild = child as ClassDiagramNode;
+      childW = calcWidth(classChild);
+      childH = calcHeight(classChild, childW);
     }
+
+    // child.pos is relative to the package div origin
+    maxRight = Math.max(maxRight, child.pos.x + childW);
+    maxBottom = Math.max(maxBottom, child.pos.y + childH);
   }
 
-  // Add padding around children
-  const w = Math.max(PACKAGE_MIN_W, maxX + PACKAGE_PADDING);
-  const h = Math.max(PACKAGE_MIN_H, maxY + PACKAGE_PADDING);
+  // Add padding to the right and bottom
+  const w = Math.max(PACKAGE_MIN_W, Math.ceil(maxRight + PACKAGE_PADDING));
+  const h = Math.max(PACKAGE_MIN_H, Math.ceil(maxBottom + PACKAGE_PADDING));
 
   return { w, h };
 }
 
 /**
- * Gets the bounding box of a class diagram node (for collision detection)
+ * Gets the bounding box of a class diagram node (for collision detection).
+ * For packages, calculates dynamic size from children.
+ * For notes, calculates size based on content.
  * @param node - The node to get bounds for
+ * @param allNodes - All diagram nodes (needed for package size calculation)
  * @returns Rect { x, y, w, h }
  */
-export function getClassNodeBounds(node: DiagramNodeBase): Rect {
-  const classNode = node as ClassDiagramNode;
+export function getClassNodeBounds(node: DiagramNodeBase, allNodes?: DiagramNode[]): Rect {
+  const diagramNode = node as DiagramNode;
   
-  if (classNode.type === 'package') {
+  if (diagramNode.type === 'package') {
+    const pkg = diagramNode as PackageNode;
+    const { w, h } = calcPackageSize(pkg, allNodes ?? []);
     return {
-      x: classNode.pos.x,
-      y: classNode.pos.y,
-      w: PACKAGE_MIN_W,
-      h: PACKAGE_MIN_H,
+      x: pkg.pos.x,
+      y: pkg.pos.y,
+      w,
+      h,
     };
   }
 
+  if (diagramNode.type === 'note') {
+    const noteNode = diagramNode as NoteNode;
+    const { w, h } = calcNoteSize(noteNode);
+    return {
+      x: noteNode.pos.x,
+      y: noteNode.pos.y,
+      w,
+      h,
+    };
+  }
+
+  const classNode = diagramNode as ClassDiagramNode;
   const w = calcWidth(classNode);
   const h = calcHeight(classNode, w);
 
@@ -114,4 +168,3 @@ export function getClassNodeBounds(node: DiagramNodeBase): Rect {
     h,
   };
 }
-

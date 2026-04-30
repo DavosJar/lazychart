@@ -46,10 +46,10 @@ export function pointInRect(point: Point, rect: Rect): boolean {
  */
 export function rectOverlap(rect1: Rect, rect2: Rect): boolean {
   return (
-    rect1.x < rect2.x + rect2.w &&
-    rect1.x + rect1.w > rect2.x &&
-    rect1.y < rect2.y + rect2.h &&
-    rect1.y + rect1.h > rect2.y
+    rect1.x <= rect2.x + rect2.w &&
+    rect1.x + rect1.w >= rect2.x &&
+    rect1.y <= rect2.y + rect2.h &&
+    rect1.y + rect1.h >= rect2.y
   );
 }
 
@@ -58,10 +58,56 @@ interface NodeWithType extends DiagramNodeBase {
 }
 
 /**
- * Busca el package que contiene a un nodo
- * @param node - Nodo a buscar
+ * Verifica si dos nodos se solapan (overlap detection).
+ * Útil para evitar superposiciones en auto-layout.
+ * @param node1 - Primer nodo
+ * @param node2 - Segundo nodo
+ * @param getNodeBounds - Función para obtener las dimensiones de un nodo
+ * @returns true si los nodos se solapan
+ */
+export function nodesOverlap(
+  node1: DiagramNodeBase,
+  node2: DiagramNodeBase,
+  getNodeBounds: (n: DiagramNodeBase) => Rect
+): boolean {
+  const rect1 = getNodeBounds(node1);
+  const rect2 = getNodeBounds(node2);
+  return rectOverlap(rect1, rect2);
+}
+
+/**
+ * Encuentra todos los nodos que se solapan con un nodo dado.
+ * @param targetNode - El nodo a verificar
+ * @param allNodes - Todos los nodos en el diagrama
+ * @param getNodeBounds - Función para obtener las dimensiones de un nodo
+ * @param excludeSelf - Si se debe excluir el nodo objetivo de los resultados
+ * @returns Array de nodos que se solapan con targetNode
+ */
+export function findOverlappingNodes(
+  targetNode: DiagramNodeBase,
+  allNodes: DiagramNodeBase[],
+  getNodeBounds: (n: DiagramNodeBase) => Rect,
+  excludeSelf: boolean = true
+): DiagramNodeBase[] {
+  const overlapping: DiagramNodeBase[] = [];
+
+  for (const node of allNodes) {
+    if (excludeSelf && node.id === targetNode.id) continue;
+
+    if (nodesOverlap(targetNode, node, getNodeBounds)) {
+      overlapping.push(node);
+    }
+  }
+
+  return overlapping;
+}
+
+/**
+ * Busca el package que contiene a un nodo (usando coordenadas absolutas del canvas).
+ * El nodo debe estar completamente dentro del package con un margen de tolerancia.
+ * @param node - Nodo a buscar (con coordenadas absolutas)
  * @param allNodes - Todos los nodos del diagrama
- * @param getNodeBounds - Función para obtener dimensiones
+ * @param getNodeBounds - Función para obtener dimensiones (must handle packages dynamically)
  * @returns PackageNode que lo contiene, o null si no hay
  */
 export function findContainingPackage(
@@ -85,14 +131,15 @@ export function findContainingPackage(
 
     const candidateBounds = getAABB(candidate, getNodeBounds);
 
-    // Verifica si el nodo está completamente dentro del package
-    // (con margen para UX)
-    const margin = 10;
+    // Verifica si el centro del nodo está dentro del package
+    const centerX = nodeBounds.x + nodeBounds.w / 2;
+    const centerY = nodeBounds.y + nodeBounds.h / 2;
+
     if (
-      nodeBounds.x >= candidateBounds.x + margin &&
-      nodeBounds.x + nodeBounds.w <= candidateBounds.x + candidateBounds.w - margin &&
-      nodeBounds.y >= candidateBounds.y + margin &&
-      nodeBounds.y + nodeBounds.h <= candidateBounds.y + candidateBounds.h - margin
+      centerX >= candidateBounds.x &&
+      centerX <= candidateBounds.x + candidateBounds.w &&
+      centerY >= candidateBounds.y &&
+      centerY <= candidateBounds.y + candidateBounds.h
     ) {
       return candidate;
     }

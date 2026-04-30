@@ -1,0 +1,126 @@
+import type { ClassDiagramNode } from '../types';
+import { useDiagramStore } from '../../../useDiagramStore';
+import { useDragNode } from '../../../shared/hooks/useDragNode';
+import { calcWidth, calcHeight } from '../layout/classLayout';
+import { HEADER_H, ROW_H, PAD_H, PAD_V } from '../constants';
+
+interface ClassNodeProps {
+  node: ClassDiagramNode;
+}
+
+export function ClassNodeRenderer({ node }: ClassNodeProps) {
+  const selectNode = useDiagramStore((s) => s.selectNode);
+  const moveNode   = useDiagramStore((s) => s.moveNode);
+  const selectedId = useDiagramStore((s) => s.selectedNodeId);
+  const isSelected = selectedId === node.id;
+
+  const isDrawing = useDiagramStore((s) => s.isDrawingRelation);
+  const drawingFromId = useDiagramStore((s) => s.drawingFromId);
+  const completeDrawing = useDiagramStore((s) => s.completeDrawingRelation);
+
+  // Usa el hook para separar la lógica de drag de la presentación
+  const { onPointerDown: onDragStart, onPointerMove: onDragMove, onPointerUp: onDragEnd } = useDragNode(
+    node.pos,
+    (pos) => moveNode(node.id, pos)
+  );
+
+  // Manejo especial del pointer down para incluir lógica de relaciones
+  const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    // Si estamos en modo dibujo, este click completa la relación
+    if (isDrawing) {
+      completeDrawing(node.id);
+      return;
+    }
+
+    // Click normal: seleccionar y preparar drag
+    selectNode(node.id);
+    onDragStart(e);
+  };
+
+  const W = calcWidth(node);
+  const H = calcHeight(node, W);
+
+  const isEnum = node.type === 'enum';
+  const isIface = node.type === 'interface';
+
+  const attrSectionY = HEADER_H + 1;
+  const attrH = (!isIface && node.attributes.length > 0)
+    ? PAD_V + node.attributes.length * ROW_H + PAD_V
+    : (isIface ? 0 : PAD_V * 2);
+  const methSectionY = attrSectionY + attrH + (isIface ? 0 : 1);
+  const litSectionY  = HEADER_H + 1;
+
+  return (
+    <svg
+      style={{ position: 'absolute', left: node.pos.x, top: node.pos.y, overflow: 'visible', cursor: isDrawing ? 'crosshair' : 'move' }}
+      width={W}
+      height={H}
+      onPointerDown={onPointerDown}
+      onPointerMove={onDragMove}
+      onPointerUp={onDragEnd}
+    >
+      <rect
+        x={0} y={0} width={W} height={H} rx={2}
+        fill="#ffffff"
+        stroke={isDrawing && drawingFromId === node.id ? '#3b82f6' : isSelected ? '#000000' : '#333333'}
+        strokeWidth={isSelected || (isDrawing && drawingFromId === node.id) ? 2 : 1}
+      />
+
+      <rect x={1} y={1} width={W - 2} height={HEADER_H - 1} rx={2} fill="#f7f7f7" stroke="none" />
+      <line x1={0} y1={HEADER_H} x2={W} y2={HEADER_H} stroke="#d0d0d0" strokeWidth={1} />
+
+      {node.stereotype && (
+        <text x={W / 2} y={15} textAnchor="middle" fontFamily="'Courier New', monospace" fontSize={9} fontStyle="italic" fill="#444">
+          {`«${node.stereotype}»`}
+        </text>
+      )}
+
+      <text
+        x={W / 2}
+        y={node.stereotype ? 35 : HEADER_H / 2 + 5}
+        textAnchor="middle"
+        fontFamily="'Courier New', monospace"
+        fontSize={13} fontWeight="bold"
+        fontStyle={isIface || node.type === 'abstract' ? 'italic' : 'normal'}
+        fill="#000"
+      >
+        {node.name}
+      </text>
+
+      {/* ── ENUM ── */}
+      {isEnum && node.literals.map((lit, i) => (
+        <text key={`lit-${i}`} x={PAD_H} y={litSectionY + PAD_V + 11 + i * ROW_H} fontFamily="'Courier New', monospace" fontSize={11} fill="#111">
+          {lit.name}
+        </text>
+      ))}
+
+      {/* ── ATTRIBUTES (no iface, no enum) ── */}
+      {!isEnum && !isIface && node.attributes.map((attr, i) => (
+        <text key={`attr-${i}`} x={PAD_H} y={attrSectionY + PAD_V + 11 + i * ROW_H} fontFamily="'Courier New', monospace" fontSize={11} fill="#111">
+          <tspan fill="#555" fontWeight="bold">{attr.vis} </tspan>
+          <tspan fill="#111">{attr.name}</tspan>
+          <tspan fill="#555"> : </tspan>
+          <tspan fill="#333">{attr.type}</tspan>
+        </text>
+      ))}
+
+      {/* Separator before methods (only if not interface, because interface doesn't have attributes section) */}
+      {!isEnum && !isIface && (
+        <line x1={0} y1={methSectionY - 1} x2={W} y2={methSectionY - 1} stroke="#bbb" strokeWidth={1} />
+      )}
+
+      {/* ── METHODS (no enum) ── */}
+      {!isEnum && node.methods.map((method, i) => {
+        const params = method.params.join(', ');
+        return (
+          <text key={`meth-${i}`} x={PAD_H} y={methSectionY + PAD_V + 11 + i * ROW_H} fontFamily="'Courier New', monospace" fontSize={11} fill="#111">
+            <tspan fill="#555" fontWeight="bold">{method.vis} </tspan>
+            <tspan fill="#111">{method.name}</tspan>
+            <tspan fill="#555">({params}) : </tspan>
+            <tspan fill="#333">{method.return}</tspan>
+          </text>
+        );
+      })}
+    </svg>
+  );
+}

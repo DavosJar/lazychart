@@ -22,9 +22,14 @@ export function Sidebar() {
   const deleteNode     = useDiagramStore((s) => s.deleteNode);
   const updateRelation = useDiagramStore((s) => s.updateRelation);
   const deleteRelation = useDiagramStore((s) => s.deleteRelation);
+  const removeChild    = useDiagramStore((s) => s.removeChild);
+  const getParent      = useDiagramStore((s) => s.getParent);
+  const getChildren    = useDiagramStore((s) => s.getChildren);
 
   const node     = nodes.find((n) => n.id === selectedNodeId) ?? null;
   const relation = relations.find((r) => r.id === selectedRelationId) ?? null;
+  const parentId = node ? getParent(node.id) : null;
+  const childrenIds = node ? getChildren(node.id) : [];
 
   // ── Attribute handlers ──────────────────────────────────
   const onAttrChange = (idx: number, field: keyof UMLAttribute, value: string) => {
@@ -233,27 +238,39 @@ export function Sidebar() {
           </div>
         </div>
 
+        {/* ── Parent Package ────────────────────────────── */}
+        {parentId && (
+          <div className={sectionCls}>
+            <div className={titleCls}>anchored in package</div>
+            <div className="flex items-center justify-between bg-blue-50 border border-blue-200 rounded px-1.5 py-0.5 text-[10px] font-mono">
+              <span className="text-blue-700">{nodes.find((n) => n.id === parentId)?.name || 'unknown'}</span>
+              <button
+                onClick={() => removeChild(parentId, node.id)}
+                className="text-blue-400 hover:text-red-500 transition-colors"
+              >
+                🔗
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* ── Package: Children ─────────────────────────── */}
         {isPackage && (
           <div className={sectionCls}>
             <div className={titleCls}>children (anchored nodes)</div>
-            {!node.children || node.children.length === 0 ? (
+            {childrenIds.length === 0 ? (
               <p className="text-[10px] font-mono text-gray-400 italic">
                 (drag nodes over this package to anchor them)
               </p>
             ) : (
               <div className="flex flex-col gap-1 max-h-32 overflow-y-auto">
-                {node.children.map((childId, idx) => {
+                {childrenIds.map((childId) => {
                   const childNode = nodes.find((n) => n.id === childId);
                   return (
-                    <div key={idx} className="flex items-center justify-between bg-white rounded px-1.5 py-0.5 text-[10px] font-mono">
+                    <div key={childId} className="flex items-center justify-between bg-white rounded px-1.5 py-0.5 text-[10px] font-mono">
                       <span className="text-gray-600">{childNode?.name || 'unknown'}</span>
                       <button
-                        onClick={() => {
-                          updateNode(node.id, {
-                            children: (node.children || []).filter((_, i) => i !== idx),
-                          });
-                        }}
+                        onClick={() => removeChild(node.id, childId)}
                         className={rmBtnCls}
                       >
                         ×

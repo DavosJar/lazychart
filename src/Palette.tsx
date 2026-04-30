@@ -1,4 +1,4 @@
-import type { DiagramNode } from './types';
+import type { DiagramNode } from './diagrams/class/types';
 import { useDiagramStore } from './useDiagramStore';
 
 // ── Palette item definitions ─────────────────────────────────

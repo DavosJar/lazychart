@@ -1,14 +1,22 @@
-
 import React from 'react';
-import type { RelationEdge } from './types';
-import { useDiagramStore } from './useDiagramStore';
-import { getRectIntersection, getNodeRect } from './utils/geometry';
+import type { ClassRelationEdge, ClassDiagramNode } from '../types';
+import { useDiagramStore } from '../../../useDiagramStore';
+import { getRectIntersection } from '../../../shared/utils/geometry';
+import { getClassMarkerPath } from '../utils/markers';
+import { calcWidth, calcHeight } from '../layout/classLayout';
+import type { Rect } from '../../../shared/types/base';
 
-interface RelationLineProps {
-  relation: RelationEdge;
+interface ClassRelationRendererProps {
+  relation: ClassRelationEdge;
 }
 
-export const RelationLine: React.FC<RelationLineProps> = ({ relation }) => {
+function getNodeRect(node: ClassDiagramNode): Rect {
+  const W = calcWidth(node);
+  const H = calcHeight(node, W);
+  return { x: node.pos.x, y: node.pos.y, w: W, h: H };
+}
+
+export const ClassRelationRenderer: React.FC<ClassRelationRendererProps> = ({ relation }) => {
   const nodes = useDiagramStore((s) => s.nodes);
   const selectedRelationId = useDiagramStore((s) => s.selectedRelationId);
   const selectRelation = useDiagramStore((s) => s.selectRelation);
@@ -37,31 +45,7 @@ export const RelationLine: React.FC<RelationLineProps> = ({ relation }) => {
   const angle = Math.atan2(p2.y - p1.y, p2.x - p1.x);
   const angleDeg = (angle * 180) / Math.PI;
 
-  const renderMarker = () => {
-    const { type } = relation;
-    switch (type) {
-      case 'association':
-      case 'dependency':
-        return (
-          <path d="M -10 -5 L 0 0 L -10 5" fill="none" stroke="black" strokeWidth="1.5" />
-        );
-      case 'inheritance':
-      case 'implementation':
-        return (
-          <path d="M -12 -7 L 0 0 L -12 7 Z" fill="white" stroke="black" strokeWidth="1.5" />
-        );
-      case 'composition':
-        return (
-          <path d="M -16 0 L -8 -5 L 0 0 L -8 5 Z" fill="black" stroke="black" strokeWidth="1.5" />
-        );
-      case 'aggregation':
-        return (
-          <path d="M -16 0 L -8 -5 L 0 0 L -8 5 Z" fill="white" stroke="black" strokeWidth="1.5" />
-        );
-      default:
-        return null;
-    }
-  };
+  const markerPath = getClassMarkerPath(relation.type);
 
   const midX = (p1.x + p2.x) / 2;
   const midY = (p1.y + p2.y) / 2;
@@ -83,9 +67,11 @@ export const RelationLine: React.FC<RelationLineProps> = ({ relation }) => {
       />
 
       {/* Marker at Destination */}
-      <g transform={`translate(${p2.x}, ${p2.y}) rotate(${angleDeg})`}>
-        {renderMarker()}
-      </g>
+      {markerPath && (
+        <g transform={`translate(${p2.x}, ${p2.y}) rotate(${angleDeg})`}>
+          <path d={markerPath.d} fill={markerPath.fill} stroke={markerPath.stroke} strokeWidth="1.5" />
+        </g>
+      )}
 
       {/* Label */}
       {relation.label && (

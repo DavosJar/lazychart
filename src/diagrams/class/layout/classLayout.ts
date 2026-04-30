@@ -1,4 +1,5 @@
 import type { ClassDiagramNode } from '../types';
+import type { Rect, DiagramNodeBase } from '../../../shared/types/base';
 import { HEADER_H, ROW_H, PAD_H, PAD_V, MIN_W, PACKAGE_MIN_W, PACKAGE_MIN_H, PACKAGE_PADDING } from '../constants';
 
 // ── Text measurement (offscreen canvas) ─────────────────────
@@ -84,5 +85,33 @@ export function calcPackageSize(children: ClassDiagramNode[]): { w: number; h: n
   const h = Math.max(PACKAGE_MIN_H, maxY + PACKAGE_PADDING);
 
   return { w, h };
+}
+
+/**
+ * Gets the bounding box of a class diagram node (for collision detection)
+ * @param node - The node to get bounds for
+ * @returns Rect { x, y, w, h }
+ */
+export function getClassNodeBounds(node: DiagramNodeBase): Rect {
+  const classNode = node as ClassDiagramNode;
+  
+  if (classNode.type === 'package') {
+    return {
+      x: classNode.pos.x,
+      y: classNode.pos.y,
+      w: PACKAGE_MIN_W,
+      h: PACKAGE_MIN_H,
+    };
+  }
+
+  const w = calcWidth(classNode);
+  const h = calcHeight(classNode, w);
+
+  return {
+    x: classNode.pos.x,
+    y: classNode.pos.y,
+    w,
+    h,
+  };
 }
 

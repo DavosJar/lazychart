@@ -79,10 +79,14 @@ export interface DiagramState {
   isDrawingRelation: boolean;
   drawingFromId: string | null;
 
+  // Parent-child hierarchy (nodeId → parentPackageId)
+  nodeParent: Map<string, string>;
+
   // Actions — nodes
   addNode: (node: ClassDiagramNode) => void;
   updateNode: (id: string, changes: Partial<ClassDiagramNode>) => void;
   moveNode: (id: string, pos: NodePos) => void;
+  moveNodeWithChildren: (id: string, pos: NodePos) => void;
   selectNode: (id: string | null) => void;
   deleteNode: (id: string) => void;
 
@@ -96,4 +100,10 @@ export interface DiagramState {
   startDrawingRelation: (fromId: string) => void;
   cancelDrawingRelation: () => void;
   completeDrawingRelation: (toId: string) => void;
+
+  // Parent-child hierarchy actions
+  addChild: (parentId: string, childId: string) => void;
+  removeChild: (parentId: string, childId: string) => void;
+  getChildren: (parentId: string) => string[];
+  getParent: (childId: string) => string | null;
 }

@@ -1,6 +1,7 @@
 import type { ClassDiagramNode } from '../types';
 import { useDiagramStore } from '../../../useDiagramStore';
-import { useDragNode } from '../../../shared/hooks/useDragNode';
+import { useDragWithCollision } from '../../../shared/hooks/useDragWithCollision';
+import { getClassNodeBounds } from '../layout/classLayout';
 import { PACKAGE_MIN_W, PACKAGE_MIN_H, PACKAGE_TAB_W, PACKAGE_TAB_H } from '../constants';
 
 interface PackageNodeProps {
@@ -9,19 +10,29 @@ interface PackageNodeProps {
 
 export function PackageNodeRenderer({ node }: PackageNodeProps) {
   const selectNode = useDiagramStore((s) => s.selectNode);
-  const moveNode   = useDiagramStore((s) => s.moveNode);
+  const moveNodeWithChildren = useDiagramStore((s) => s.moveNodeWithChildren);
   const selectedId = useDiagramStore((s) => s.selectedNodeId);
   const isSelected = selectedId === node.id;
+  const allNodes = useDiagramStore((s) => s.nodes);
 
   const isDrawing = useDiagramStore((s) => s.isDrawingRelation);
   const drawingFromId = useDiagramStore((s) => s.drawingFromId);
   const completeDrawing = useDiagramStore((s) => s.completeDrawingRelation);
 
   // Usa el hook para separar la lógica de drag de la presentación
-  const { onPointerDown: onDragStart, onPointerMove: onDragMove, onPointerUp: onDragEnd } = useDragNode(
-    node.pos,
-    (pos) => moveNode(node.id, pos)
-  );
+  const { 
+    onPointerDown: onDragStart, 
+    onPointerMove: onDragMove, 
+    onPointerUp: onDragEnd,
+    isInCollision,
+    containingPackageId,
+  } = useDragWithCollision({
+    nodeId: node.id,
+    nodePos: node.pos,
+    onMove: (pos) => moveNodeWithChildren(node.id, pos),
+    allNodes,
+    getNodeBounds: getClassNodeBounds,
+  });
 
   // Manejo especial del pointer down para incluir lógica de relaciones
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -39,12 +50,19 @@ export function PackageNodeRenderer({ node }: PackageNodeProps) {
   const W = PACKAGE_MIN_W;
   const H = PACKAGE_MIN_H;
 
-  const borderColor = isDrawing && drawingFromId === node.id 
-    ? '#3b82f6' 
-    : isSelected 
-    ? '#000000' 
-    : '#333333';
-  const borderWidth = isSelected || (isDrawing && drawingFromId === node.id) ? 2 : 1.5;
+  const isReceivingDrop = isInCollision && containingPackageId === node.id;
+  
+  const borderColor = isReceivingDrop
+    ? '#10b981'
+    : (isDrawing && drawingFromId === node.id 
+      ? '#3b82f6' 
+      : isSelected 
+      ? '#000000' 
+      : '#333333');
+  
+  const borderWidth = isReceivingDrop
+    ? 2.5
+    : (isSelected || (isDrawing && drawingFromId === node.id) ? 2 : 1.5);
 
   return (
     <svg

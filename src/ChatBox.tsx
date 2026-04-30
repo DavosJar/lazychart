@@ -104,7 +104,7 @@ export function ChatBox() {
       } else {
         setMessages([...newMessages, { role: 'assistant', content: raw || 'Sin respuesta.' }]);
       }
-    } catch (err) {
+    } catch {
       setError('Error al conectar con la API.');
     } finally {
       setLoading(false);

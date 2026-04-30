@@ -1,7 +1,7 @@
 import type { ClassDiagramNode } from '../types';
 import { useDiagramStore } from '../../../useDiagramStore';
-import { useDragNode } from '../../../shared/hooks/useDragNode';
-import { calcWidth, calcHeight } from '../layout/classLayout';
+import { useDragWithCollision } from '../../../shared/hooks/useDragWithCollision';
+import { calcWidth, calcHeight, getClassNodeBounds } from '../layout/classLayout';
 import { HEADER_H, ROW_H, PAD_H, PAD_V } from '../constants';
 
 interface ClassNodeProps {
@@ -11,18 +11,43 @@ interface ClassNodeProps {
 export function ClassNodeRenderer({ node }: ClassNodeProps) {
   const selectNode = useDiagramStore((s) => s.selectNode);
   const moveNode   = useDiagramStore((s) => s.moveNode);
+  const addChild   = useDiagramStore((s) => s.addChild);
+  const removeChild = useDiagramStore((s) => s.removeChild);
+  const getParent  = useDiagramStore((s) => s.getParent);
   const selectedId = useDiagramStore((s) => s.selectedNodeId);
   const isSelected = selectedId === node.id;
+  const allNodes   = useDiagramStore((s) => s.nodes);
 
   const isDrawing = useDiagramStore((s) => s.isDrawingRelation);
   const drawingFromId = useDiagramStore((s) => s.drawingFromId);
   const completeDrawing = useDiagramStore((s) => s.completeDrawingRelation);
 
   // Usa el hook para separar la lógica de drag de la presentación
-  const { onPointerDown: onDragStart, onPointerMove: onDragMove, onPointerUp: onDragEnd } = useDragNode(
-    node.pos,
-    (pos) => moveNode(node.id, pos)
-  );
+  const { 
+    onPointerDown: onDragStart, 
+    onPointerMove: onDragMove, 
+    onPointerUp: onDragEnd,
+    isInCollision,
+    containingPackageId,
+  } = useDragWithCollision({
+    nodeId: node.id,
+    nodePos: node.pos,
+    onMove: (pos) => moveNode(node.id, pos),
+    onDragEnd: () => {
+      // Si el nodo estaba en colisión, ancla al package
+      if (isInCollision && containingPackageId) {
+        addChild(containingPackageId, node.id);
+      } else {
+        // Si no está en colisión pero tenía parent, desancla
+        const currentParent = getParent(node.id);
+        if (currentParent) {
+          removeChild(currentParent, node.id);
+        }
+      }
+    },
+    allNodes,
+    getNodeBounds: getClassNodeBounds,
+  });
 
   // Manejo especial del pointer down para incluir lógica de relaciones
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -62,8 +87,8 @@ export function ClassNodeRenderer({ node }: ClassNodeProps) {
       <rect
         x={0} y={0} width={W} height={H} rx={2}
         fill="#ffffff"
-        stroke={isDrawing && drawingFromId === node.id ? '#3b82f6' : isSelected ? '#000000' : '#333333'}
-        strokeWidth={isSelected || (isDrawing && drawingFromId === node.id) ? 2 : 1}
+        stroke={isInCollision ? '#10b981' : (isDrawing && drawingFromId === node.id ? '#3b82f6' : isSelected ? '#000000' : '#333333')}
+        strokeWidth={isInCollision ? 2.5 : (isSelected || (isDrawing && drawingFromId === node.id) ? 2 : 1)}
       />
 
       <rect x={1} y={1} width={W - 2} height={HEADER_H - 1} rx={2} fill="#f7f7f7" stroke="none" />

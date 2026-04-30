@@ -1,6 +1,7 @@
 import { useDiagramStore } from './useDiagramStore';
-import { ClassNode } from './ClassNode';
-import { RelationLine } from './RelationLine';
+import { ClassNodeRenderer } from './diagrams/class/components/ClassNodeRenderer';
+import { PackageNodeRenderer } from './diagrams/class/components/PackageNodeRenderer';
+import { ClassRelationRenderer } from './diagrams/class/components/ClassRelationRenderer';
 
 export function Canvas() {
   const nodes       = useDiagramStore((s) => s.nodes);
@@ -50,13 +51,15 @@ export function Canvas() {
       <svg className="absolute inset-0 pointer-events-none w-full h-full overflow-visible">
         <g className="pointer-events-auto">
           {relations.map((rel) => (
-            <RelationLine key={rel.id} relation={rel} />
+            <ClassRelationRenderer key={rel.id} relation={rel} />
           ))}
         </g>
       </svg>
 
       {nodes.map((node) => (
-        <ClassNode key={node.id} node={node} />
+        node.type === 'package' 
+          ? <PackageNodeRenderer key={node.id} node={node} />
+          : <ClassNodeRenderer key={node.id} node={node} />
       ))}
     </div>
   );

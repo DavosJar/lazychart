@@ -1,5 +1,5 @@
 import type { ChangeEvent } from 'react';
-import type { DiagramNode, UMLAttribute, UMLMethod, UMLEnumLiteral, Visibility } from './types';
+import type { DiagramNode, UMLAttribute, UMLMethod, UMLEnumLiteral, Visibility, ClassRelationType } from './diagrams/class/types';
 import { useDiagramStore } from './useDiagramStore';
 
 const VIS_OPTIONS: Visibility[] = ['+', '-', '#', '~'];
@@ -43,7 +43,7 @@ export function Sidebar() {
   };
 
   // ── Method handlers ─────────────────────────────────────
-  const onMethodChange = (idx: number, field: keyof UMLMethod, value: any) => {
+  const onMethodChange = (idx: number, field: keyof UMLMethod, value: unknown) => {
     if (!node) return;
     updateNode(node.id, {
       methods: node.methods.map((m, i) => (i === idx ? { ...m, [field]: value } : m)),
@@ -122,7 +122,7 @@ export function Sidebar() {
             <div className={titleCls}>type</div>
             <select
               value={relation.type}
-              onChange={(e) => updateRelation(relation.id, { type: e.target.value as any })}
+              onChange={(e: ChangeEvent<HTMLSelectElement>) => updateRelation(relation.id, { type: e.target.value as ClassRelationType })}
               className={`${selectCls} w-full`}
             >
               {(['association', 'dependency', 'inheritance', 'implementation', 'composition', 'aggregation'] as const).map((t) => (
@@ -174,6 +174,7 @@ export function Sidebar() {
 
   const isEnum       = node.type === 'enum';
   const isInterface  = node.type === 'interface';
+  const isPackage    = node.type === 'package';
   const hasMethods   = node.type === 'class' || node.type === 'abstract';
 
   return (
@@ -215,21 +216,55 @@ export function Sidebar() {
                 const t = e.target.value as DiagramNode['type'];
                 updateNode(node.id, {
                   type: t,
-                  stereotype: t !== 'class' ? t : null,
+                  stereotype: t !== 'class' && t !== 'package' ? t : null,
                   // Smart cleanup based on type
                   literals:   t === 'enum' ? (node.literals.length ? node.literals : [{ name: 'VALUE' }]) : [],
-                  attributes: t !== 'enum' && t !== 'interface' ? node.attributes : [],
+                  attributes: t !== 'enum' && t !== 'interface' && t !== 'package' ? node.attributes : [],
                   methods:    (t === 'class' || t === 'abstract' || t === 'interface') ? node.methods : [],
+                  children:   t === 'package' ? [] : undefined,
                 });
               }}
               className={`${selectCls} w-full mt-0.5`}
             >
-              {(['class', 'interface', 'abstract', 'enum'] as const).map((t) => (
+              {(['class', 'interface', 'abstract', 'enum', 'package'] as const).map((t) => (
                 <option key={t} value={t}>{t}</option>
               ))}
             </select>
           </div>
         </div>
+
+        {/* ── Package: Children ─────────────────────────── */}
+        {isPackage && (
+          <div className={sectionCls}>
+            <div className={titleCls}>children (anchored nodes)</div>
+            {!node.children || node.children.length === 0 ? (
+              <p className="text-[10px] font-mono text-gray-400 italic">
+                (drag nodes over this package to anchor them)
+              </p>
+            ) : (
+              <div className="flex flex-col gap-1 max-h-32 overflow-y-auto">
+                {node.children.map((childId, idx) => {
+                  const childNode = nodes.find((n) => n.id === childId);
+                  return (
+                    <div key={idx} className="flex items-center justify-between bg-white rounded px-1.5 py-0.5 text-[10px] font-mono">
+                      <span className="text-gray-600">{childNode?.name || 'unknown'}</span>
+                      <button
+                        onClick={() => {
+                          updateNode(node.id, {
+                            children: (node.children || []).filter((_, i) => i !== idx),
+                          });
+                        }}
+                        className={rmBtnCls}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* ── Enum: Literals ───────────────────────────── */}
         {isEnum && (
